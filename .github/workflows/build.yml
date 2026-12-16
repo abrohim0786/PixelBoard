@@ -124,6 +124,10 @@ jobs:
         env:
           APK_URL: ${{ inputs.gboard_apk_url || secrets.GBOARD_APK_URL }}
         run: |
+          mkdir -p input
+          DEST_PATH=""
+          URL_ERROR=""
+
           if [[ -z "${APK_URL:-}" ]]; then
             if [[ -s "input/gboard.apkm" ]]; then
               DEST_PATH="input/gboard.apkm"
@@ -138,7 +142,6 @@ jobs:
               exit 0
             fi
           else
-            mkdir -p input
             URL_PATH="${APK_URL%%\?*}"
             if [[ "${URL_PATH,,}" == *.apkm ]]; then
               DEST_PATH="input/gboard.apkm"
@@ -147,27 +150,29 @@ jobs:
             fi
 
             echo "⬇️ Downloading stock Gboard base package..."
-            curl -fSL --retry 3 --retry-delay 2 -A "Mozilla/5.0" "$APK_URL" -o "$DEST_PATH"
+            HTTP_CODE=$(curl -sSL --retry 3 --retry-delay 2 -A "Mozilla/5.0" -w "%{http_code}" -o "$DEST_PATH" "$APK_URL" || true)
+            if [[ ! "$HTTP_CODE" =~ ^2[0-9][0-9]$ ]] || [[ ! -s "$DEST_PATH" ]]; then
+              URL_ERROR="Download returned HTTP status ${HTTP_CODE:-unknown} or an empty response."
+            fi
           fi
 
-          FINAL_PATH=$(python3 - "$DEST_PATH" <<'PY'
+          CHECK_RESULT=$(python3 - "$DEST_PATH" <<'PY'
           import os
           import sys
           import zipfile
 
           path = sys.argv[1]
-          if not os.path.isfile(path) or os.path.getsize(path) == 0:
-              sys.exit("❌ Downloaded base package is missing or empty.")
+          if not path or not os.path.isfile(path) or os.path.getsize(path) == 0:
+              print("INVALID|Downloaded base package is missing or empty.")
+              sys.exit(0)
 
           if not zipfile.is_zipfile(path):
               with open(path, "rb") as fh:
                   head = fh.read(200)
-              sys.exit(
-                  "❌ Downloaded file is not a valid binary .apk or .apkm ZIP archive "
-                  "(the URL returned HTML/404, such as an APKMirror webpage blocked by Cloudflare or an unpublished release). "
-                  "Use a direct binary asset download URL (for example, from a published GitHub Release asset). "
-                  f"First bytes: {head!r}"
-              )
+              looks_html = b"<html" in head.lower() or b"<!doctype" in head.lower()
+              kind = "HTML/Cloudflare/404 webpage" if looks_html else "non-ZIP binary payload"
+              print(f"INVALID|File is a {kind}, not a valid .apk/.apkm ZIP archive. First bytes: {head[:80]!r}")
+              sys.exit(0)
 
           with zipfile.ZipFile(path, "r") as zf:
               names = zf.namelist()
@@ -176,9 +181,116 @@ jobs:
           target = "input/gboard.apkm" if is_split_bundle else "input/gboard.apk"
           if path != target:
               os.replace(path, target)
-          print(target)
+          print(f"OK|{target}")
           PY
           )
+
+          if [[ "$CHECK_RESULT" == INVALID\|* ]] || [[ -n "$URL_ERROR" ]]; then
+            REASON="${URL_ERROR:-${CHECK_RESULT#INVALID|}}"
+            echo "⚠️ Primary base Gboard source failed: $REASON"
+            rm -f "$DEST_PATH"
+
+            FALLBACK_OK=false
+            if [[ -n "${APK_URL:-}" ]]; then
+              echo "🔄 Attempting automatic fallback download of Gboard 18.8.3 via EFForg/apkeep..."
+              APKEEP_DIR=$(mktemp -d)
+              APKEEP_OUT="$APKEEP_DIR/out"
+              mkdir -p "$APKEEP_OUT"
+              APKEEP_URL=$(python3 - <<'PY'
+          import json
+          import os
+          import sys
+          from urllib.request import Request, urlopen
+
+          headers = {"Accept": "application/vnd.github+json", "User-Agent": "PixelBoard-CI"}
+          token = os.environ.get("GITHUB_TOKEN")
+          if token:
+              headers["Authorization"] = f"Bearer {token}"
+
+          try:
+              req = Request("https://api.github.com/repos/EFForg/apkeep/releases/latest", headers=headers)
+              with urlopen(req, timeout=20) as resp:
+                  data = json.load(resp)
+              for asset in data.get("assets", []):
+                  name = asset.get("name", "")
+                  if "x86_64-unknown-linux-gnu" in name and not name.endswith((".sha256", ".asc", ".sig")):
+                      print(asset["browser_download_url"])
+                      sys.exit(0)
+          except Exception:
+              pass
+          PY
+              )
+
+              if [[ -n "$APKEEP_URL" ]]; then
+                APKEEP_DL="$APKEEP_DIR/apkeep-asset"
+                if curl -fsSL --retry 2 "$APKEEP_URL" -o "$APKEEP_DL"; then
+                  if [[ "$APKEEP_URL" == *.tar.gz ]] || [[ "$APKEEP_URL" == *.tgz ]]; then
+                    tar -xzf "$APKEEP_DL" -C "$APKEEP_DIR" || true
+                    APKEEP_BIN=$(find "$APKEEP_DIR" -type f -name 'apkeep*' | head -n 1 || true)
+                  else
+                    APKEEP_BIN="$APKEEP_DL"
+                  fi
+                  if [[ -n "${APKEEP_BIN:-}" && -f "$APKEEP_BIN" ]]; then
+                    chmod +x "$APKEEP_BIN"
+                    VERSIONS_LIST=$("$APKEEP_BIN" -l -a com.google.android.inputmethod.latin -d apk-pure 2>/dev/null || true)
+                    TARGET_VER=$(printf '%s\n' "$VERSIONS_LIST" | grep -E '18\.8\.3' | head -n 1 | tr -d '[:space:]' || true)
+                    for ver in ${TARGET_VER:-} "18.8.3.1022711984-release" "18.8.3"; do
+                      "$APKEEP_BIN" -a "com.google.android.inputmethod.latin@${ver}" -d apk-pure "$APKEEP_OUT" >/dev/null 2>&1 || true
+                      CANDIDATE=$(find "$APKEEP_OUT" -type f \( -name '*.apk' -o -name '*.xapk' -o -name '*.apkm' \) | head -n 1 || true)
+                      if [[ -n "$CANDIDATE" ]]; then
+                        break
+                      fi
+                    done
+
+                    if [[ -n "${CANDIDATE:-}" && -s "$CANDIDATE" ]]; then
+                      FB_CHECK=$(python3 - "$CANDIDATE" <<'PY'
+          import os
+          import shutil
+          import sys
+          import zipfile
+
+          src = sys.argv[1]
+          if not zipfile.is_zipfile(src):
+              print("INVALID|apkeep output is not a valid ZIP archive.")
+              sys.exit(0)
+          with zipfile.ZipFile(src, "r") as zf:
+              is_split = any(name.lower().endswith(".apk") for name in zf.namelist())
+          dest = "input/gboard.apkm" if is_split else "input/gboard.apk"
+          shutil.move(src, dest)
+          print(f"OK|{dest}")
+          PY
+                      )
+                      if [[ "$FB_CHECK" == OK\|* ]]; then
+                        FINAL_PATH="${FB_CHECK#OK|}"
+                        FALLBACK_OK=true
+                        echo "✅ Fallback succeeded via apkeep -> $FINAL_PATH"
+                      fi
+                    fi
+                  fi
+                fi
+              fi
+              rm -rf "$APKEEP_DIR"
+            fi
+
+            if [[ "$FALLBACK_OK" != "true" ]]; then
+              {
+                echo "## ❌ Stock Gboard Base APK Download Failed"
+                echo ""
+                echo "- **Reason**: ${REASON}"
+                echo "- **Fallback**: Automatic \`EFForg/apkeep\` download of Gboard \`18.8.3\` (\`arm64-v8a\`) could not retrieve a valid package."
+                echo "- **Compiled Patches**: Your latest \`.mpp\` bundle is still safe and uploaded as artifact \`pixelboard-patches-bundle\`."
+                echo ""
+                echo "### How to Fix Full APK Builds"
+                echo "1. Upload stock **Gboard 18.8.3 (\`arm64-v8a\`)** (\`.apkm\` or \`.apk\`) as an asset on a **published** GitHub Release in your repository (e.g., tag \`base-gboard\`)."
+                echo "2. Copy the direct asset download URL (avoid APKMirror webpage URLs, which return Cloudflare HTML)."
+                echo "3. Save that URL as repository secret \`GBOARD_APK_URL\` (**Settings -> Secrets and variables -> Actions**) or pass it in \`gboard_apk_url\`."
+              } >> "$GITHUB_STEP_SUMMARY"
+              echo "::error title=Invalid Base Gboard Package::${REASON} Host stock Gboard 18.8.3 (.apkm/.apk) in a published GitHub Release and set GBOARD_APK_URL."
+              exit 1
+            fi
+          else
+            FINAL_PATH="${CHECK_RESULT#OK|}"
+          fi
 
           echo "✅ Verified base package at $FINAL_PATH"
           echo "has_apk=true" >> "$GITHUB_OUTPUT"
@@ -314,6 +426,10 @@ jobs:
           EOF
           if [[ "${{ steps.base_apk.outputs.has_apk }}" == "true" ]]; then
             printf '%s\n' "- **Full Installable APK**: Built, sanitized, aligned, and signed from \`${{ steps.base_apk.outputs.apk_path }}\` (artifact: \`pixelboard-full-apk\`)." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "${{ steps.base_apk.outcome }}" == "failure" ]]; then
+            cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          - **Full Installable APK**: Failed while resolving the stock Gboard base package (see details above). The `.mpp` patch bundle artifact is still available.
+          EOF
           else
             cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
           - **Full Installable APK**: Skipped (no `gboard_apk_url` input, `GBOARD_APK_URL` secret, or local `input/gboard.apk[m]` found).
