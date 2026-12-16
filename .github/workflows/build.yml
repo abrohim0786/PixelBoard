@@ -28,7 +28,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up OpenJDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
@@ -36,18 +36,58 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Install Android SDK Build-Tools (35.0.0)
-        run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "build-tools;35.0.0"
-
       - name: Grant execute permission for gradlew and build.sh
         run: chmod +x pixelboard-patches/gradlew build.sh
 
       - name: Run Unit Tests & Wiring Verification
         run: |
           cd pixelboard-patches
-          ./gradlew test --info
+          ./gradlew test --info --stacktrace
+
+      - name: Report Failed Unit Tests
+        if: failure()
+        run: |
+          python3 - <<'PY'
+          import glob
+          import os
+          import xml.etree.ElementTree as ET
+
+          files = sorted(glob.glob("pixelboard-patches/**/build/test-results/**/TEST-*.xml", recursive=True))
+          failures = []
+          for path in files:
+              try:
+                  root = ET.parse(path).getroot()
+              except Exception as exc:
+                  failures.append((path, "XML parse error", str(exc)))
+                  continue
+              for tc in root.findall("testcase"):
+                  cls = tc.attrib.get("classname", "")
+                  name = tc.attrib.get("name", "")
+                  for tag in ("failure", "error"):
+                      el = tc.find(tag)
+                      if el is not None:
+                          msg = el.attrib.get("message") or (el.text or "").strip() or tag
+                          body = (el.text or "").strip()
+                          detail = msg if not body or body == msg else f"{msg}\n{body}"
+                          failures.append((f"{cls}.{name}", tag, detail[:1500]))
+
+          summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+          if not failures:
+              print("No failed test entries found in JUnit XML reports.")
+              if summary_path:
+                  with open(summary_path, "a", encoding="utf-8") as fh:
+                      fh.write("## Failed Unit Tests\n\nNo failed test entries found in JUnit XML reports (Gradle may have failed before/during test execution).\n\n")
+          else:
+              print(f"❌ Found {len(failures)} failed/errored test case(s):")
+              lines = ["## Failed Unit Tests\n"]
+              for test_id, kind, detail in failures:
+                  print(f"\n--- {test_id} ({kind}) ---\n{detail}")
+                  first_line = detail.splitlines()[0] if detail else kind
+                  lines.append(f"- **`{test_id}`** ({kind}): `{first_line}`")
+              if summary_path:
+                  with open(summary_path, "a", encoding="utf-8") as fh:
+                      fh.write("\n".join(lines) + "\n\n")
+          PY
 
       - name: Upload Unit Test Results
         if: always()
@@ -60,7 +100,7 @@ jobs:
       - name: Build Android Patch Bundle (.mpp)
         run: |
           cd pixelboard-patches
-          ./gradlew :patches:buildAndroid
+          ./gradlew :patches:buildAndroid --stacktrace
 
       - name: Sync Compiled Patch Bundle to patches/PixelBoard.mpp
         run: |
@@ -228,6 +268,12 @@ jobs:
           else
             echo "ℹ️ PIXELBOARD_KEYSTORE_BASE64 not set; build.sh will auto-generate a local keystore."
           fi
+
+      - name: Install Android SDK Build-Tools (35.0.0)
+        if: steps.base_apk.outputs.has_apk == 'true'
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "build-tools;35.0.0"
 
       - name: Build & Sign Full PixelBoard APK
         if: steps.base_apk.outputs.has_apk == 'true'
