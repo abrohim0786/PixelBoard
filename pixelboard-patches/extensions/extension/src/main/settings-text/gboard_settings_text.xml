@@ -3193,4 +3193,152 @@
         <translation locale="en">Restore Neo Wave, Wave + Burst, Neo Rainbow, and 1.00x speed</translation>
         <translation locale="hi">नियो वेव, वेव + बर्स्ट, नियो रेनबो और 1.00x स्पीड पर वापस जाएँ</translation>
     </string>
+    <string name="gboard_patches_neo_rgb_long_press_title">
+        <translation locale="en">Long-Press Full RGB LED</translation>
+        <translation locale="hi">लॉन्ग-प्रेस फुल RGB LED</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_long_press_summary">
+        <translation locale="en">Hold any key (~280ms) to surge full-keyboard perimeter &amp; radial RGB lighting</translation>
+        <translation locale="hi">किसी भी कुंजी को दबाए रखने (~280ms) पर पूरे कीबोर्ड में RGB लाइटिंग सक्रिय करें</translation>
+    </string>
+    <string name="gboard_patches_gestures_title">
+        <translation locale="en">Gestures &amp; Stylish Fonts</translation>
+        <translation locale="hi">जेस्चर और स्टाइलिश फ़ॉन्ट्स</translation>
+    </string>
+    <string name="gboard_patches_gestures_summary">
+        <translation locale="en">Swipe gestures, Words above letters, Auto Emoji &amp; 13 Unicode Fonts</translation>
+        <translation locale="hi">स्वाइप जेस्चर, अक्षरों के ऊपर शब्द, ऑटो इमोजी और 13 यूनिकोड फ़ॉन्ट्स</translation>
+    </string>
+    <string name="gboard_patches_gestures_header_summary">
+        <translation locale="en">Configure PixelBoard smart gestures without Glide Typing conflicts and switch live Unicode text styles.</translation>
+        <translation locale="hi">बिना ग्लाइड टाइपिंग टकराव के स्मार्ट जेस्चर और लाइव यूनिकोड फ़ॉन्ट शैली सेट करें।</translation>
+    </string>
+    <string name="gboard_patches_gestures_section_gestures">
+        <translation locale="en">Gestures &amp; Smart Typing</translation>
+        <translation locale="hi">जेस्चर और स्मार्ट टाइपिंग</translation>
+    </string>
+    <string name="gboard_patches_gestures_swipe_up_accept_title">
+        <translation locale="en">Swipe up to accept suggestion</translation>
+        <translation locale="hi">सुझाव स्वीकारने के लिए ऊपर स्वाइप करें</translation>
+    </string>
+    <string name="gboard_patches_gestures_swipe_up_accept_summary">
+        <translation locale="en">Flick up from left, center, or right zones to accept suggestion slots</translation>
+        <translation locale="hi">बाएँ, मध्य या दाएँ क्षेत्र से ऊपर फ़्लिक कर सुझाव स्वीकारें</translation>
+    </string>
+    <string name="gboard_patches_gestures_words_above_title">
+        <translation locale="en">Words above the letters</translation>
+        <translation locale="hi">अक्षरों के ऊपर शब्द</translation>
+    </string>
+    <string name="gboard_patches_gestures_words_above_summary">
+        <translation locale="en">Float up to 5 non-clashing completion pills directly above next-letter keys</translation>
+        <translation locale="hi">अगले अक्षर की कुंजियों के ऊपर अधिकतम 5 सुझाव चिप्स दिखाएँ</translation>
+    </string>
+    <string name="gboard_patches_gestures_swipe_delete_title">
+        <translation locale="en">Swipe to delete word</translation>
+        <translation locale="hi">शब्द हटाने के लिए स्वाइप करें</translation>
+    </string>
+    <string name="gboard_patches_gestures_swipe_delete_summary">
+        <translation locale="en">Swipe left with a clean horizontal band to delete whole words without Glide conflict</translation>
+        <translation locale="hi">बिना ग्लाइड टकराव के पूरा शब्द हटाने के लिए बाईं ओर सीधा स्वाइप करें</translation>
+    </string>
+    <string name="gboard_patches_gestures_swipe_select_all_title">
+        <translation locale="en">Swipe to select all</translation>
+        <translation locale="hi">सब चुनने के लिए स्वाइप करें</translation>
+    </string>
+    <string name="gboard_patches_gestures_swipe_select_all_summary">
+        <translation locale="en">Swipe cleanly right across keys to trigger instant Select All with neon sweep</translation>
+        <translation locale="hi">नीयन स्वीप के साथ सभी टेक्स्ट चुनने के लिए दाईं ओर स्वाइप करें</translation>
+    </string>
+    <string name="gboard_patches_gestures_spacebar_cursor_title">
+        <translation locale="en">Space bar cursor control</translation>
+        <translation locale="hi">स्पेस बार कर्सर नियंत्रण</translation>
+    </string>
+    <string name="gboard_patches_gestures_spacebar_cursor_summary">
+        <translation locale="en">Hold and drag horizontally across the space bar with directional glow</translation>
+        <translation locale="hi">स्पेस बार पर दबाकर दाएँ-बाएँ खींचने से कर्सर ले जाएँ</translation>
+    </string>
+    <string name="gboard_patches_gestures_auto_emoji_title">
+        <translation locale="en">Automatic emoji suggestions</translation>
+        <translation locale="hi">स्वचालित इमोजी सुझाव</translation>
+    </string>
+    <string name="gboard_patches_gestures_auto_emoji_summary">
+        <translation locale="en">Suggest matching emojis across English, Hinglish, Benglish &amp; Hindi words</translation>
+        <translation locale="hi">अंग्रेज़ी, हिंग्लिश, बिंग्लिश और हिंदी शब्दों के लिए स्वतः इमोजी सुझाएँ</translation>
+    </string>
+    <string name="gboard_patches_gestures_section_fonts">
+        <translation locale="en">Stylish Unicode Fonts</translation>
+        <translation locale="hi">स्टाइलिश यूनिकोड फ़ॉन्ट्स</translation>
+    </string>
+    <string name="gboard_patches_fonts_style_title">
+        <translation locale="en">Active Unicode Font Style</translation>
+        <translation locale="hi">सक्रिय यूनिकोड फ़ॉन्ट शैली</translation>
+    </string>
+    <string name="gboard_patches_fonts_style_summary">
+        <translation locale="en">Choose from 13 offline Unicode styles preserving digits, punctuation &amp; emojis</translation>
+        <translation locale="hi">अंक, विराम चिह्न और इमोजी सुरक्षित रखते हुए 13 ऑफ़लाइन फ़ॉन्ट चुनें</translation>
+    </string>
+    <string name="gboard_patches_fonts_preview_title">
+        <translation locale="en">Live Font Preview</translation>
+        <translation locale="hi">लाइव फ़ॉन्ट पूर्वावलोकन</translation>
+    </string>
+    <string name="gboard_patches_fonts_reset_title">
+        <translation locale="en">Reset font to Normal</translation>
+        <translation locale="hi">फ़ॉन्ट को सामान्य पर रीसेट करें</translation>
+    </string>
+    <string name="gboard_patches_fonts_reset_summary">
+        <translation locale="en">Immediately restore standard unstyled Latin typing</translation>
+        <translation locale="hi">तुरंत सामान्य मानक अक्षरों में टाइपिंग वापस लाएँ</translation>
+    </string>
+    <string name="gboard_patches_font_normal">
+        <translation locale="en">Normal (Default)</translation>
+        <translation locale="hi">सामान्य (डिफ़ॉल्ट)</translation>
+    </string>
+    <string name="gboard_patches_font_bold">
+        <translation locale="en">Bold</translation>
+        <translation locale="hi">बोल्ड</translation>
+    </string>
+    <string name="gboard_patches_font_italic">
+        <translation locale="en">Italic</translation>
+        <translation locale="hi">इटैलिक</translation>
+    </string>
+    <string name="gboard_patches_font_bold_italic">
+        <translation locale="en">Bold Italic</translation>
+        <translation locale="hi">बोल्ड इटैलिक</translation>
+    </string>
+    <string name="gboard_patches_font_script">
+        <translation locale="en">Script</translation>
+        <translation locale="hi">स्क्रिप्ट</translation>
+    </string>
+    <string name="gboard_patches_font_fraktur">
+        <translation locale="en">Fraktur</translation>
+        <translation locale="hi">फ्रैक्टुर</translation>
+    </string>
+    <string name="gboard_patches_font_monospace">
+        <translation locale="en">Monospace</translation>
+        <translation locale="hi">मोनोस्पेस</translation>
+    </string>
+    <string name="gboard_patches_font_double_struck">
+        <translation locale="en">Double-Struck</translation>
+        <translation locale="hi">डबल-स्ट्रक</translation>
+    </string>
+    <string name="gboard_patches_font_sans_bold">
+        <translation locale="en">Sans Bold</translation>
+        <translation locale="hi">सैन्स बोल्ड</translation>
+    </string>
+    <string name="gboard_patches_font_small_caps">
+        <translation locale="en">Small Caps</translation>
+        <translation locale="hi">स्मॉल कैप्स</translation>
+    </string>
+    <string name="gboard_patches_font_circled">
+        <translation locale="en">Circled</translation>
+        <translation locale="hi">सर्कल्ड</translation>
+    </string>
+    <string name="gboard_patches_font_squared">
+        <translation locale="en">Squared</translation>
+        <translation locale="hi">स्क्वेयर्ड</translation>
+    </string>
+    <string name="gboard_patches_font_bubble">
+        <translation locale="en">Bubble</translation>
+        <translation locale="hi">बबल</translation>
+    </string>
 </settings-text>

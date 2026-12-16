@@ -3,9 +3,13 @@ package com.akshaykadam.pixelboard.extension.writingtools;
 import android.content.Context;
 import android.util.Log;
 
+import com.akshaykadam.pixelboard.extension.keyboard.GboardNeoRgbSettings;
+import com.akshaykadam.pixelboard.extension.keyboard.PixelBoardGesturesRuntime;
+import com.akshaykadam.pixelboard.extension.keyboard.PixelBoardUnicodeFonts;
 import com.akshaykadam.pixelboard.extension.settings.GboardEmojiSettings;
 import com.akshaykadam.pixelboard.extension.settings.GboardExpressiveLookSettings;
 import com.akshaykadam.pixelboard.extension.settings.GboardGoogleSansSettings;
+import com.akshaykadam.pixelboard.extension.settings.GboardPatchesSettings;
 import com.akshaykadam.pixelboard.extension.settings.GboardUndoSettings;
 import java.lang.reflect.Field;
 import java.util.Collections;
@@ -1060,9 +1064,51 @@ public final class GboardAiWritingToolsRuntime {
     static void initializeDefaultPreferences(Context context) {
         try {
             GboardAiWritingToolsSettings.ensureDefaults(context);
+            try {
+                android.content.SharedPreferences pbPrefs = GboardPatchesSettings.preferences(context);
+                GboardNeoRgbSettings.ensureDefaults(pbPrefs);
+                PixelBoardGesturesRuntime.ensureDefaults(pbPrefs);
+                PixelBoardUnicodeFonts.ensureDefaults(pbPrefs);
+            } catch (Throwable ignored) {
+            }
             android.content.SharedPreferences prefs =
                     android.preference.PreferenceManager.getDefaultSharedPreferences(context);
             android.content.SharedPreferences.Editor editor = null;
+            if (!prefs.contains(PixelBoardGesturesRuntime.PREF_SWIPE_UP_ACCEPT)) {
+                if (editor == null) editor = prefs.edit();
+                editor.putBoolean(PixelBoardGesturesRuntime.PREF_SWIPE_UP_ACCEPT,
+                        PixelBoardGesturesRuntime.DEFAULT_SWIPE_UP_ACCEPT);
+            }
+            if (!prefs.contains(PixelBoardGesturesRuntime.PREF_WORDS_ABOVE_LETTERS)) {
+                if (editor == null) editor = prefs.edit();
+                editor.putBoolean(PixelBoardGesturesRuntime.PREF_WORDS_ABOVE_LETTERS,
+                        PixelBoardGesturesRuntime.DEFAULT_WORDS_ABOVE_LETTERS);
+            }
+            if (!prefs.contains(PixelBoardGesturesRuntime.PREF_SWIPE_DELETE_WORD)) {
+                if (editor == null) editor = prefs.edit();
+                editor.putBoolean(PixelBoardGesturesRuntime.PREF_SWIPE_DELETE_WORD,
+                        PixelBoardGesturesRuntime.DEFAULT_SWIPE_DELETE_WORD);
+            }
+            if (!prefs.contains(PixelBoardGesturesRuntime.PREF_SWIPE_SELECT_ALL)) {
+                if (editor == null) editor = prefs.edit();
+                editor.putBoolean(PixelBoardGesturesRuntime.PREF_SWIPE_SELECT_ALL,
+                        PixelBoardGesturesRuntime.DEFAULT_SWIPE_SELECT_ALL);
+            }
+            if (!prefs.contains(PixelBoardGesturesRuntime.PREF_SPACEBAR_CURSOR)) {
+                if (editor == null) editor = prefs.edit();
+                editor.putBoolean(PixelBoardGesturesRuntime.PREF_SPACEBAR_CURSOR,
+                        PixelBoardGesturesRuntime.DEFAULT_SPACEBAR_CURSOR);
+            }
+            if (!prefs.contains(PixelBoardGesturesRuntime.PREF_AUTO_EMOJI_SUGGEST)) {
+                if (editor == null) editor = prefs.edit();
+                editor.putBoolean(PixelBoardGesturesRuntime.PREF_AUTO_EMOJI_SUGGEST,
+                        PixelBoardGesturesRuntime.DEFAULT_AUTO_EMOJI_SUGGEST);
+            }
+            if (!prefs.contains(PixelBoardUnicodeFonts.PREF_KEY_UNICODE_FONT_STYLE)) {
+                if (editor == null) editor = prefs.edit();
+                editor.putString(PixelBoardUnicodeFonts.PREF_KEY_UNICODE_FONT_STYLE,
+                        PixelBoardUnicodeFonts.DEFAULT_STYLE);
+            }
             if (!prefs.contains("pref_key_enable_emoji_suggestion")) {
                 if (editor == null) editor = prefs.edit();
                 editor.putBoolean("pref_key_enable_emoji_suggestion", true);

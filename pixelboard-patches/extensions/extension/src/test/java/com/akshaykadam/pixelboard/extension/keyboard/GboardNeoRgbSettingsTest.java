@@ -37,6 +37,7 @@ public final class GboardNeoRgbSettingsTest {
         Assert.assertTrue(GboardNeoRgbSettings.readOledBacking(prefs));
         Assert.assertTrue(GboardNeoRgbSettings.readBatterySaverPause(prefs));
         Assert.assertTrue(GboardNeoRgbSettings.readSwipeTrailEnabled(prefs));
+        Assert.assertTrue(GboardNeoRgbSettings.readLongPressFullRgb(prefs));
     }
 
     @Test
@@ -76,9 +77,13 @@ public final class GboardNeoRgbSettingsTest {
         Assert.assertTrue(GboardNeoRgbSettings.writeSwipeTrailEnabled(prefs, false));
         Assert.assertFalse(GboardNeoRgbSettings.isSwipeTrailEnabled(context));
 
+        Assert.assertTrue(GboardNeoRgbSettings.writeLongPressFullRgb(prefs, false));
+        Assert.assertFalse(GboardNeoRgbSettings.isLongPressFullRgbEnabled(context));
+
         Assert.assertTrue(GboardNeoRgbSettings.resetDefaults(prefs));
         Assert.assertEquals(100, GboardNeoRgbSettings.getSpeedPercent(context));
         Assert.assertEquals(GboardNeoRgbSettings.MODE_NEO_WAVE, GboardNeoRgbSettings.getMode(context));
         Assert.assertTrue(GboardNeoRgbSettings.isSwipeTrailEnabled(context));
+        Assert.assertTrue(GboardNeoRgbSettings.isLongPressFullRgbEnabled(context));
     }
 }

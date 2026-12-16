@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Sparkles,
   Trash2,
+  Type,
   Undo2,
   Wand2,
   X,
@@ -27,16 +28,27 @@ import {
   type ClipboardItem,
   INITIAL_CLIPBOARD_ITEMS,
   type PixelBoardSettingsState,
+  UNICODE_FONT_OPTIONS,
+  type UnicodeFontStyleId,
+  type WordsAboveKeyPlacement,
   type WritingToolTone,
+  applyUnicodeFont,
   applyWritingTool,
+  classifyWebSwipeGesture,
   computeSuggestionSlots,
+  computeWordsAboveLettersPlacements,
   effectiveLanguageCycleList,
   processRamblerDictation,
 } from "../lib/pixelboardRuntime";
 import {
+  GestureEffectRingBuffer,
+  LONG_PRESS_DELAY_MS,
   NEO_RGB_MODE_OPTIONS,
+  type NeoRgbLongPressState,
+  type SpacebarCursorGlowState,
   SwipeTrailRingBuffer,
   TapWaveRingBuffer,
+  computeLongPressIntensity,
   computeSpeedMultiplier,
   drawNeoRgbFrame,
   formatSpeedMultiplier,
@@ -46,6 +58,7 @@ import {
 interface KeyboardPreviewProps {
   settings: PixelBoardSettingsState;
   pulseKey: number;
+  onUpdateSettings?: (patch: Partial<PixelBoardSettingsState>) => void;
 }
 
 const KEY_ROWS = [
@@ -63,6 +76,7 @@ const RAMBLER_SAMPLES = [
 export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
   settings,
   pulseKey,
+  onUpdateSettings,
 }) => {
   const [theme, setTheme] = useState<KeyboardThemePreset>(
     KEYBOARD_THEME_PRESETS[0]
@@ -77,6 +91,7 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
   const [activeTool, setActiveTool] = useState<
     "none" | "writing" | "voice" | "clipboard"
   >("none");
+  const [fontMenuOpen, setFontMenuOpen] = useState(false);
   const [voiceMinimized, setVoiceMinimized] = useState(false);
   const [voiceInput, setVoiceInput] = useState(RAMBLER_SAMPLES[0]);
   const [clipboardItems, setClipboardItems] = useState<ClipboardItem[]>(
@@ -91,6 +106,21 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const tapBufferRef = useRef(new TapWaveRingBuffer());
   const swipeBufferRef = useRef(new SwipeTrailRingBuffer());
+  const gestureEffectsRef = useRef(new GestureEffectRingBuffer());
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressStateRef = useRef<NeoRgbLongPressState>({
+    active: false,
+    anchorX: 0,
+    anchorY: 0,
+    startedAtMs: 0,
+    releasedAtMs: 0,
+  });
+  const cursorGlowRef = useRef<SpacebarCursorGlowState>({
+    active: false,
+    x: 0,
+    y: 0,
+    direction: 0,
+  });
   const swipeTrackRef = useRef({
     active: false,
     pointerId: -1,
@@ -103,6 +133,9 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
     originKey: "OTHER" as "SPACE" | "BACKSPACE" | "OTHER",
     lastSpaceSteps: 0,
     backspaceDeletedWord: false,
+    traversedKeys: new Set<string>(),
+    lastMoveSign: 0 as -1 | 0 | 1,
+    hasHorizontalReversal: false,
   });
   const suppressNextClickRef = useRef(false);
   const phaseRef = useRef(0);
@@ -194,7 +227,23 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
     const hasSwipe =
       cfg.swipeTrailEnabled &&
       swipeBufferRef.current.countActive(nowMs, cfg.speedPercent) > 0;
-    if (!cfg.enabled && !hasSwipe) return;
+    const hasGestureFx =
+      gestureEffectsRef.current.countActive(nowMs, cfg.speedPercent) > 0;
+    const longPressIntensity = computeLongPressIntensity(
+      cfg.longPressFullRgb,
+      longPressStateRef.current,
+      nowMs
+    );
+    const hasCursorGlow = cursorGlowRef.current.active;
+    if (
+      !cfg.enabled &&
+      !hasSwipe &&
+      !hasGestureFx &&
+      !hasCursorGlow &&
+      longPressIntensity <= 0.005
+    ) {
+      return;
+    }
 
     drawNeoRgbFrame(
       ctx,
@@ -206,7 +255,10 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
       cfg,
       tapBufferRef.current,
       swipeBufferRef.current,
-      activeAccentRef.current
+      activeAccentRef.current,
+      longPressStateRef.current,
+      gestureEffectsRef.current,
+      cursorGlowRef.current
     );
   }, []);
 
@@ -222,8 +274,26 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
         !batteryFrozen &&
         cfg.swipeTrailEnabled &&
         swipeBufferRef.current.countActive(nowMs, cfg.speedPercent) > 0;
+      const hasGestureFx =
+        !batteryFrozen &&
+        gestureEffectsRef.current.countActive(nowMs, cfg.speedPercent) > 0;
+      const hasLongPress =
+        !batteryFrozen &&
+        (longPressStateRef.current.active ||
+          computeLongPressIntensity(
+            cfg.longPressFullRgb,
+            longPressStateRef.current,
+            nowMs
+          ) > 0.005);
+      const hasCursorGlow = cursorGlowRef.current.active;
 
-      if (!cfg.enabled && !hasActiveSwipe) {
+      if (
+        !cfg.enabled &&
+        !hasActiveSwipe &&
+        !hasGestureFx &&
+        !hasLongPress &&
+        !hasCursorGlow
+      ) {
         renderCanvasOnce(nowMs);
         return;
       }
@@ -232,7 +302,7 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
       lastFrameMsRef.current = nowMs;
 
       const paused = shouldPauseLoop(cfg);
-      if (!paused) {
+      if (!paused || hasLongPress) {
         const mult = computeSpeedMultiplier(cfg.speedPercent);
         phaseRef.current = (phaseRef.current + (dtMs / 1000) * 0.24 * mult) % 1;
       }
@@ -245,7 +315,14 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
         cfg.tapEffect !== "off" &&
         tapBufferRef.current.countActive(nowMs, cfg.speedPercent) > 0;
 
-      if (!paused || hasActiveTaps || hasActiveSwipe) {
+      if (
+        !paused ||
+        hasActiveTaps ||
+        hasActiveSwipe ||
+        hasGestureFx ||
+        hasLongPress ||
+        hasCursorGlow
+      ) {
         rafIdRef.current = requestAnimationFrame(step);
       }
     };
@@ -274,8 +351,26 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
       settings.neoRgb.swipeTrailEnabled &&
       !batteryFrozen &&
       swipeBufferRef.current.countActive(now, settings.neoRgb.speedPercent) > 0;
+    const hasGestureFx =
+      !batteryFrozen &&
+      gestureEffectsRef.current.countActive(now, settings.neoRgb.speedPercent) > 0;
+    const hasLongPress =
+      !batteryFrozen &&
+      (longPressStateRef.current.active ||
+        computeLongPressIntensity(
+          settings.neoRgb.longPressFullRgb,
+          longPressStateRef.current,
+          now
+        ) > 0.005);
 
-    if (!shouldPauseLoop(settings.neoRgb) || hasActiveTaps || hasActiveSwipe) {
+    if (
+      !shouldPauseLoop(settings.neoRgb) ||
+      hasActiveTaps ||
+      hasActiveSwipe ||
+      hasGestureFx ||
+      hasLongPress ||
+      cursorGlowRef.current.active
+    ) {
       scheduleAnimation();
     } else if (rafIdRef.current !== null) {
       cancelAnimationFrame(rafIdRef.current);
@@ -286,6 +381,10 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
       if (rafIdRef.current !== null) {
         cancelAnimationFrame(rafIdRef.current);
         rafIdRef.current = null;
+      }
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
       }
     };
   }, [
@@ -317,9 +416,42 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
   const activeLanguage = languages[langIndex % languages.length] ?? "English (US)";
 
   const slots = useMemo(
-    () => computeSuggestionSlots(text, settings.frequentEmojisEnabled),
-    [text, settings.frequentEmojisEnabled]
+    () =>
+      computeSuggestionSlots(
+        text,
+        settings.frequentEmojisEnabled,
+        settings.autoEmojiSuggest
+      ),
+    [text, settings.frequentEmojisEnabled, settings.autoEmojiSuggest]
   );
+
+  const wordsAboveByLetter = useMemo(() => {
+    const map = new Map<string, WordsAboveKeyPlacement>();
+    if (!settings.wordsAboveLetters) return map;
+    const trailingMatch = text.match(/([A-Za-z]+)$/);
+    const prefix = trailingMatch ? trailingMatch[1] : "";
+    const candidates = [
+      slots.slot0Verbatim,
+      slots.slot1Completion,
+      "PixelBoard",
+      "hello",
+      "happy",
+      "thanks",
+      "keyboard",
+      "quick",
+      "bright",
+      "biryani",
+      "namaste",
+      "meeting",
+      "writing",
+      "tomorrow",
+      "professional",
+    ];
+    for (const p of computeWordsAboveLettersPlacements(prefix, candidates, 5)) {
+      map.set(p.letter, p);
+    }
+    return map;
+  }, [settings.wordsAboveLetters, text, slots.slot0Verbatim, slots.slot1Completion]);
 
   const commitTextChange = (nextText: string) => {
     if (nextText !== text) {
@@ -340,8 +472,17 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
     setTimeout(() => setGestureBadge((prev) => (prev === label ? null : prev)), 950);
   };
 
+  const deleteLastWord = () => {
+    if (text.length === 0) return;
+    const stripped = text.replace(/\S+\s*$/, "");
+    commitTextChange(stripped === text ? "" : stripped);
+  };
+
   const handleSurfacePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.pointerType === "mouse") return;
+    if ((e.target as HTMLElement | null)?.closest("[data-no-surface-gesture='true']")) {
+      return;
+    }
     const container = keyboardSurfaceRef.current;
     if (!container) return;
     const rect = container.getBoundingClientRect();
@@ -351,6 +492,9 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
     const keyAttr = targetBtn?.dataset.key;
     const originKey: "SPACE" | "BACKSPACE" | "OTHER" =
       keyAttr === "SPACE" ? "SPACE" : keyAttr === "BACKSPACE" ? "BACKSPACE" : "OTHER";
+
+    const traversed = new Set<string>();
+    if (keyAttr) traversed.add(keyAttr);
 
     swipeTrackRef.current = {
       active: true,
@@ -364,8 +508,33 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
       originKey,
       lastSpaceSteps: 0,
       backspaceDeletedWord: false,
+      traversedKeys: traversed,
+      lastMoveSign: 0,
+      hasHorizontalReversal: false,
     };
     suppressNextClickRef.current = false;
+
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    const now = performance.now();
+    longPressStateRef.current = {
+      active: true,
+      anchorX: x,
+      anchorY: y,
+      startedAtMs: now,
+      releasedAtMs: 0,
+    };
+    if (settings.neoRgb.longPressFullRgb) {
+      longPressTimerRef.current = window.setTimeout(() => {
+        longPressTimerRef.current = null;
+        if (longPressStateRef.current.active) {
+          showGestureBadge("Full RGB overdrive");
+          scheduleAnimation();
+        }
+      }, LONG_PRESS_DELAY_MS + 5);
+    }
   };
 
   const handleSurfacePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -380,6 +549,36 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
     const dxTotal = x - track.startX;
     const dyTotal = y - track.startY;
     const distSq = dxTotal * dxTotal + dyTotal * dyTotal;
+
+    if (distSq > 64) {
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+      if (longPressStateRef.current.active) {
+        longPressStateRef.current = {
+          ...longPressStateRef.current,
+          active: false,
+          releasedAtMs: performance.now(),
+        };
+        scheduleAnimation();
+      }
+    }
+
+    const hoveredEl = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+    const hoveredKey = hoveredEl?.closest("[data-key]")?.getAttribute("data-key");
+    if (hoveredKey && hoveredKey !== "SHIFT" && hoveredKey !== "BACKSPACE" && hoveredKey !== "SPACE") {
+      track.traversedKeys.add(hoveredKey);
+    }
+
+    const deltaX = x - track.lastX;
+    if (Math.abs(deltaX) >= 5) {
+      const sign: -1 | 1 = deltaX < 0 ? -1 : 1;
+      if (track.lastMoveSign !== 0 && sign !== track.lastMoveSign) {
+        track.hasHorizontalReversal = true;
+      }
+      track.lastMoveSign = sign;
+    }
 
     if (!track.engaged && distSq >= 64) {
       track.engaged = true;
@@ -410,7 +609,14 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
       }
     }
 
-    if (track.engaged && track.originKey === "SPACE") {
+    if (track.engaged && track.originKey === "SPACE" && settings.spacebarCursor) {
+      cursorGlowRef.current = {
+        active: true,
+        x,
+        y,
+        direction: dxTotal < -6 ? -1 : dxTotal > 6 ? 1 : 0,
+      };
+      scheduleAnimation();
       const steps = Math.trunc(dxTotal / 12);
       if (steps !== track.lastSpaceSteps) {
         const delta = steps - track.lastSpaceSteps;
@@ -427,35 +633,134 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
     } else if (
       track.engaged &&
       track.originKey === "BACKSPACE" &&
+      settings.swipeDeleteWord &&
       !track.backspaceDeletedWord &&
       dxTotal <= -26
     ) {
       track.backspaceDeletedWord = true;
-      if (text.length > 0) {
-        const stripped = text.replace(/\S+\s*$/, "");
-        commitTextChange(stripped === text ? "" : stripped);
-        showGestureBadge("Deleted word");
-      }
+      deleteLastWord();
+      gestureEffectsRef.current.push(
+        "delete_wave",
+        track.startX,
+        track.startY,
+        x,
+        track.startY,
+        performance.now()
+      );
+      scheduleAnimation();
+      showGestureBadge("Swipe delete word");
     }
   };
 
   const finishSurfacePointer = (e: React.PointerEvent<HTMLDivElement>) => {
     const track = swipeTrackRef.current;
     if (!track.active || track.pointerId !== e.pointerId) return;
-    if (track.engaged) {
-      const container = keyboardSurfaceRef.current;
+
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    if (longPressStateRef.current.active) {
+      longPressStateRef.current = {
+        ...longPressStateRef.current,
+        active: false,
+        releasedAtMs: performance.now(),
+      };
+      scheduleAnimation();
+    }
+    if (cursorGlowRef.current.active) {
+      cursorGlowRef.current = { active: false, x: 0, y: 0, direction: 0 };
+      scheduleAnimation();
+    }
+
+    const container = keyboardSurfaceRef.current;
+    if (track.engaged && container) {
+      const rect = container.getBoundingClientRect();
+      const endX = e.clientX - rect.left;
+      const endY = e.clientY - rect.top;
       const cfg = settings.neoRgb;
       const batteryFrozen = cfg.batterySaverPause && cfg.simulateBatterySaver;
-      if (container && cfg.swipeTrailEnabled && !batteryFrozen) {
-        const rect = container.getBoundingClientRect();
-        swipeBufferRef.current.push(
-          e.clientX - rect.left,
-          e.clientY - rect.top,
-          performance.now(),
-          track.strokeId
-        );
+      const now = performance.now();
+      if (cfg.swipeTrailEnabled && !batteryFrozen) {
+        swipeBufferRef.current.push(endX, endY, now, track.strokeId);
         scheduleAnimation();
       }
+
+      const action = classifyWebSwipeGesture({
+        originKey: track.originKey,
+        startX: track.startX,
+        startY: track.startY,
+        endX,
+        endY,
+        surfaceWidth: container.clientWidth,
+        distinctKeys: track.traversedKeys.size,
+        hasHorizontalReversal: track.hasHorizontalReversal,
+        swipeUpAccept: settings.swipeUpAccept,
+        swipeDeleteWord: settings.swipeDeleteWord,
+        swipeSelectAll: settings.swipeSelectAll,
+        spacebarCursor: settings.spacebarCursor,
+      });
+
+      if (
+        action === "swipe_up_accept_left" ||
+        action === "swipe_up_accept_center" ||
+        action === "swipe_up_accept_right"
+      ) {
+        const targetRatio =
+          action === "swipe_up_accept_left"
+            ? 0.28
+            : action === "swipe_up_accept_center"
+            ? 0.54
+            : 0.78;
+        if (action === "swipe_up_accept_left") {
+          applySuggestion(slots.slot0Verbatim);
+        } else if (action === "swipe_up_accept_center") {
+          applySuggestion(slots.slot1Completion);
+        } else if (slots.slot2Emoji) {
+          applySuggestion(slots.slot2Emoji, true);
+        } else {
+          applySuggestion(slots.slot1Completion);
+        }
+        gestureEffectsRef.current.push(
+          "swipe_up_lift",
+          track.startX,
+          track.startY,
+          container.clientWidth * targetRatio,
+          24,
+          now
+        );
+        scheduleAnimation();
+        showGestureBadge("Swipe up · Accepted");
+      } else if (action === "swipe_delete_word" && !track.backspaceDeletedWord) {
+        deleteLastWord();
+        gestureEffectsRef.current.push(
+          "delete_wave",
+          track.startX,
+          track.startY,
+          endX,
+          track.startY,
+          now
+        );
+        scheduleAnimation();
+        showGestureBadge("Swipe delete word");
+      } else if (action === "swipe_select_all") {
+        const field = textareaRef.current;
+        if (field) {
+          field.focus();
+          field.setSelectionRange(0, text.length);
+        }
+        gestureEffectsRef.current.push(
+          "select_all_sweep",
+          track.startX,
+          track.startY,
+          container.clientWidth,
+          track.startY,
+          now
+        );
+        scheduleAnimation();
+        showGestureBadge("Swipe select all");
+      }
+
       setTimeout(() => {
         suppressNextClickRef.current = false;
       }, 0);
@@ -492,7 +797,8 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
       return;
     }
     const ch = shifted ? key.toUpperCase() : key;
-    commitTextChange(text + ch);
+    const styled = applyUnicodeFont(ch, settings.unicodeFontStyle);
+    commitTextChange(text + styled);
     if (shifted) setShifted(false);
   };
 
@@ -757,6 +1063,34 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
             >
               <Mic className="h-4 w-4" />
             </button>
+
+            <button
+              type="button"
+              data-no-surface-gesture="true"
+              data-testid="font-switcher-badge"
+              onClick={() => setFontMenuOpen((o) => !o)}
+              title="Stylish Unicode Fonts Switcher"
+              className={`flex h-9 items-center gap-1 px-2 text-xs font-semibold transition ${
+                settings.expressiveLookEnabled ? "rounded-full" : "rounded-lg"
+              } hover:scale-105`}
+              style={{
+                backgroundColor:
+                  fontMenuOpen || settings.unicodeFontStyle !== "normal"
+                    ? activeAccent
+                    : derivedSurface,
+                color:
+                  fontMenuOpen || settings.unicodeFontStyle !== "normal"
+                    ? ensureContrastingIcon(activeAccent, "#FFFFFF")
+                    : toolbarInk,
+              }}
+            >
+              <Type className="h-3.5 w-3.5" />
+              <span className="hidden md:inline">
+                {settings.unicodeFontStyle === "normal"
+                  ? "Fonts"
+                  : applyUnicodeFont("Abc", settings.unicodeFontStyle)}
+              </span>
+            </button>
           </div>
 
           {/* 3-Slot Candidate Strip (GboardCandidateEmojiRuntime) */}
@@ -766,6 +1100,7 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
           >
             <button
               type="button"
+              data-testid="suggestion-slot-0"
               onClick={() => applySuggestion(slots.slot0Verbatim)}
               className="truncate px-2 py-2 text-center hover:opacity-80"
               title="Slot 0: Verbatim"
@@ -774,6 +1109,7 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
             </button>
             <button
               type="button"
+              data-testid="suggestion-slot-1"
               onClick={() => applySuggestion(slots.slot1Completion)}
               className="truncate px-2 py-2 text-center font-semibold hover:opacity-80"
               title="Slot 1: Primary Word Completion"
@@ -782,11 +1118,13 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => applySuggestion(slots.slot2Emoji, true)}
-              className="truncate px-2 py-2 text-center text-sm hover:opacity-80"
+              data-testid="suggestion-slot-2"
+              disabled={!slots.slot2Emoji}
+              onClick={() => slots.slot2Emoji && applySuggestion(slots.slot2Emoji, true)}
+              className="truncate px-2 py-2 text-center text-sm hover:opacity-80 disabled:opacity-35"
               title="Slot 2: Contextual Emoji"
             >
-              {slots.slot2Emoji}
+              {slots.slot2Emoji || "—"}
             </button>
           </div>
 
@@ -806,6 +1144,75 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
             </button>
           )}
         </div>
+
+        {/* Inline Stylish Unicode Font Switcher Popover */}
+        {fontMenuOpen && (
+          <div
+            data-no-surface-gesture="true"
+            data-testid="font-switcher-popover"
+            className="relative z-30 mb-3 rounded-2xl p-3 text-xs shadow-md"
+            style={{ backgroundColor: derivedMenuCard, color: keyInk }}
+          >
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-semibold">
+                <Type className="h-3.5 w-3.5" style={{ color: activeAccent }} />
+                <span>Stylish Unicode Fonts (13 Styles)</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  data-testid="font-popover-reset"
+                  onClick={() => {
+                    onUpdateSettings?.({ unicodeFontStyle: "normal" });
+                    setFontMenuOpen(false);
+                  }}
+                  className="rounded-md px-2 py-1 text-[11px] font-medium hover:opacity-80"
+                  style={{ backgroundColor: derivedSurface, color: toolbarInk }}
+                >
+                  Reset
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFontMenuOpen(false)}
+                  aria-label="Close font switcher"
+                  className="p-1 opacity-75 hover:opacity-100"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+              {UNICODE_FONT_OPTIONS.map((opt) => {
+                const selected = settings.unicodeFontStyle === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`font-popover-${opt.id}`}
+                    onClick={() => {
+                      onUpdateSettings?.({
+                        unicodeFontStyle: opt.id as UnicodeFontStyleId,
+                      });
+                      setFontMenuOpen(false);
+                    }}
+                    className="flex flex-col rounded-lg px-2 py-1.5 text-start transition hover:opacity-90"
+                    style={{
+                      backgroundColor: selected ? activeAccent : derivedSurface,
+                      color: selected
+                        ? ensureContrastingIcon(activeAccent, "#FFFFFF")
+                        : keyInk,
+                    }}
+                  >
+                    <span className="truncate font-semibold">{opt.preview}</span>
+                    <span className="truncate text-[10px] opacity-80">
+                      {opt.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Active Drawer: AI Writing Tools */}
         {activeTool === "writing" && settings.aiWritingToolsEnabled && (
@@ -1021,8 +1428,12 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
           </div>
         )}
 
-        {/* QWERTY Key Rows */}
-        <div className="space-y-1.5 select-none">
+        {/* QWERTY Key Rows (+ Words above the letters overlay) */}
+        <div
+          className={`select-none ${
+            settings.wordsAboveLetters ? "space-y-4 pt-4" : "space-y-1.5"
+          }`}
+        >
           {KEY_ROWS.map((row, rowIdx) => (
             <div
               key={rowIdx}
@@ -1036,9 +1447,12 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
                 const keyRadius = settings.expressiveLookEnabled
                   ? "9999px"
                   : "8px";
-                return (
+                const wordAbove = !isSpecial
+                  ? wordsAboveByLetter.get(key.toLowerCase())
+                  : undefined;
+                const keyBtn = (
                   <button
-                    key={key}
+                    key={isSpecial ? key : undefined}
                     type="button"
                     data-key={key}
                     onClick={(e) => tapKey(key, e.currentTarget)}
@@ -1056,7 +1470,7 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
                           : "scale(1)",
                     }}
                     className={`flex h-10 items-center justify-center text-sm font-medium shadow-xs transition-transform duration-100 ${
-                      isSpecial ? "px-3 text-xs" : "flex-1"
+                      isSpecial ? "px-3 text-xs" : "w-full"
                     }`}
                   >
                     {key === "SHIFT" ? (
@@ -1073,6 +1487,33 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
                       key
                     )}
                   </button>
+                );
+
+                if (isSpecial) return keyBtn;
+
+                return (
+                  <div key={key} className="relative flex-1">
+                    {wordAbove && (
+                      <button
+                        type="button"
+                        data-no-surface-gesture="true"
+                        data-testid={`words-above-pill-${wordAbove.letter}`}
+                        onClick={() => applySuggestion(wordAbove.word)}
+                        style={{
+                          backgroundColor: derivedMenuCard,
+                          color: keyInk,
+                          borderColor: activeAccent,
+                        }}
+                        className="absolute -top-4 left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-medium shadow-sm transition hover:scale-105"
+                      >
+                        <span style={{ color: activeAccent }} className="font-bold">
+                          {wordAbove.typedPrefix}
+                        </span>
+                        <span>{wordAbove.completionTail}</span>
+                      </button>
+                    )}
+                    {keyBtn}
+                  </div>
                 );
               })}
             </div>

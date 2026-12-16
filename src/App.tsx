@@ -229,7 +229,11 @@ export function App() {
               />
             </div>
             <div className="lg:col-span-7">
-              <KeyboardPreview settings={settings} pulseKey={pulseKey} />
+              <KeyboardPreview
+                settings={settings}
+                pulseKey={pulseKey}
+                onUpdateSettings={updateSettings}
+              />
             </div>
           </div>
         )}

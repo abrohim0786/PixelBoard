@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteDatabase;
 import android.text.TextPaint;
 import android.view.View;
 import android.widget.TextView;
+import com.akshaykadam.pixelboard.extension.keyboard.PixelBoardGesturesRuntime;
 import java.io.File;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -133,6 +134,11 @@ public final class GboardCandidateEmojiRuntime {
                 }
             }
 
+            Context viewContext = resolveViewContext(holderView);
+            if (viewContext != null && !PixelBoardGesturesRuntime.isAutoEmojiSuggestEnabled(viewContext)) {
+                return candidates;
+            }
+
             // Only reorder when there are both text candidates and at least one emoji candidate
             if (emojiCandidates.isEmpty() || textCandidates.isEmpty()) {
                 return candidates;
@@ -183,6 +189,22 @@ public final class GboardCandidateEmojiRuntime {
             return reordered;
         } catch (Throwable ignored) {
             return candidates;
+        }
+    }
+
+    /**
+     * Resolves a contextual offline emoji suggestion for the typed draft or word when
+     * Automatic Emoji Suggestions are enabled in PixelBoard settings.
+     */
+    public static String suggestContextualEmoji(
+            Context context, CharSequence draftOrWord, String langCode) {
+        try {
+            if (context != null && !PixelBoardGesturesRuntime.isAutoEmojiSuggestEnabled(context)) {
+                return null;
+            }
+            return PixelBoardEmojiSuggester.suggestForDraft(draftOrWord, langCode);
+        } catch (Throwable ignored) {
+            return null;
         }
     }
 

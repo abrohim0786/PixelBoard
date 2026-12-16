@@ -34,6 +34,7 @@ export interface NeoRgbConfig {
   batterySaverPause: boolean;
   simulateBatterySaver: boolean;
   swipeTrailEnabled: boolean;
+  longPressFullRgb: boolean;
 }
 
 export const DEFAULT_NEO_RGB_CONFIG: NeoRgbConfig = {
@@ -49,6 +50,7 @@ export const DEFAULT_NEO_RGB_CONFIG: NeoRgbConfig = {
   batterySaverPause: true,
   simulateBatterySaver: false,
   swipeTrailEnabled: true,
+  longPressFullRgb: true,
 };
 
 export const NEO_RGB_MODE_OPTIONS: Array<{
@@ -351,6 +353,126 @@ export class SwipeTrailRingBuffer {
   }
 }
 
+export const LONG_PRESS_DELAY_MS = 280;
+export const LONG_PRESS_RAMP_MS = 180;
+export const LONG_PRESS_FADE_MS = 320;
+
+export interface NeoRgbLongPressState {
+  active: boolean;
+  anchorX: number;
+  anchorY: number;
+  startedAtMs: number;
+  releasedAtMs: number;
+}
+
+export interface SpacebarCursorGlowState {
+  active: boolean;
+  x: number;
+  y: number;
+  direction: -1 | 0 | 1;
+}
+
+export type NeoGestureEffectType = "swipe_up_lift" | "delete_wave" | "select_all_sweep";
+
+export interface NeoGestureEffect {
+  active: boolean;
+  type: NeoGestureEffectType;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  startMs: number;
+}
+
+export const MAX_NEO_GESTURE_EFFECTS = 8;
+
+export function computeGestureEffectDurationMs(speedPercent: number): number {
+  const mult = computeSpeedMultiplier(speedPercent);
+  return Math.max(220, Math.min(900, Math.round(460 / Math.max(0.25, mult))));
+}
+
+export function computeLongPressIntensity(
+  enabled: boolean,
+  state: NeoRgbLongPressState | undefined,
+  nowMs: number
+): number {
+  if (!enabled || !state) return 0;
+  if (state.active) {
+    const heldMs = Math.max(0, nowMs - state.startedAtMs);
+    if (heldMs < LONG_PRESS_DELAY_MS) return 0;
+    return Math.max(0, Math.min(1, (heldMs - LONG_PRESS_DELAY_MS) / LONG_PRESS_RAMP_MS));
+  }
+  if (state.releasedAtMs > 0 && state.startedAtMs > 0) {
+    const heldBeforeRelease = state.releasedAtMs - state.startedAtMs;
+    if (heldBeforeRelease >= LONG_PRESS_DELAY_MS) {
+      const fadeElapsed = Math.max(0, nowMs - state.releasedAtMs);
+      if (fadeElapsed < LONG_PRESS_FADE_MS) {
+        const rem = 1 - fadeElapsed / LONG_PRESS_FADE_MS;
+        return Math.max(0, Math.min(1, rem * rem));
+      }
+    }
+  }
+  return 0;
+}
+
+export class GestureEffectRingBuffer {
+  readonly effects: NeoGestureEffect[] = Array.from(
+    { length: MAX_NEO_GESTURE_EFFECTS },
+    () => ({
+      active: false,
+      type: "swipe_up_lift",
+      x: 0,
+      y: 0,
+      targetX: 0,
+      targetY: 0,
+      startMs: 0,
+    })
+  );
+
+  private cursor = 0;
+
+  push(
+    type: NeoGestureEffectType,
+    x: number,
+    y: number,
+    targetX: number,
+    targetY: number,
+    startMs: number
+  ): void {
+    const slot = this.effects[this.cursor];
+    slot.active = true;
+    slot.type = type;
+    slot.x = x;
+    slot.y = y;
+    slot.targetX = targetX;
+    slot.targetY = targetY;
+    slot.startMs = startMs;
+    this.cursor = (this.cursor + 1) % MAX_NEO_GESTURE_EFFECTS;
+  }
+
+  clear(): void {
+    for (const fx of this.effects) {
+      fx.active = false;
+    }
+    this.cursor = 0;
+  }
+
+  countActive(nowMs: number, speedPercent: number): number {
+    const duration = computeGestureEffectDurationMs(speedPercent);
+    let count = 0;
+    for (const fx of this.effects) {
+      if (!fx.active) continue;
+      const elapsed = Math.max(0, nowMs - fx.startMs);
+      if (elapsed < duration) {
+        count++;
+      } else {
+        fx.active = false;
+      }
+    }
+    return count;
+  }
+}
+
 export function shouldPauseLoop(config: NeoRgbConfig): boolean {
   if (!config.enabled) return true;
   if (config.batterySaverPause && config.simulateBatterySaver) return true;
@@ -368,14 +490,37 @@ export function drawNeoRgbFrame(
   config: NeoRgbConfig,
   tapBuffer: TapWaveRingBuffer,
   swipeBuffer?: SwipeTrailRingBuffer,
-  fallbackAccentHex = "#00E5FF"
+  fallbackAccentHex = "#00E5FF",
+  longPressState?: NeoRgbLongPressState,
+  gestureEffects?: GestureEffectRingBuffer,
+  cursorGlow?: SpacebarCursorGlowState
 ): void {
   const hasActiveSwipe = Boolean(
     config.swipeTrailEnabled &&
       swipeBuffer &&
       swipeBuffer.countActive(nowMs, config.speedPercent) > 0
   );
-  if ((!config.enabled && !hasActiveSwipe) || w <= 0 || h <= 0) return;
+  const hasGestureEffects = Boolean(
+    gestureEffects && gestureEffects.countActive(nowMs, config.speedPercent) > 0
+  );
+  const longPressIntensity = computeLongPressIntensity(
+    config.longPressFullRgb,
+    longPressState,
+    nowMs
+  );
+  const hasCursorGlow = Boolean(cursorGlow && cursorGlow.active);
+
+  if (
+    (!config.enabled &&
+      !hasActiveSwipe &&
+      !hasGestureEffects &&
+      !hasCursorGlow &&
+      longPressIntensity <= 0.005) ||
+    w <= 0 ||
+    h <= 0
+  ) {
+    return;
+  }
 
   const stops = getPaletteStops(config.palette, config.singleColor);
   const brightness = clampBrightnessPercent(config.brightnessPercent) / 100;
@@ -662,6 +807,96 @@ export function drawNeoRgbFrame(
       ctx.fillStyle = hexWithAlpha(headColor, 0.75 * headLife * effectiveBrightness);
       ctx.fill();
     }
+  }
+
+  // Long-Press Full-System RGB LED Overdrive (>= 280ms stationary hold)
+  if (longPressIntensity > 0.005 && longPressState) {
+    const effB = config.enabled ? brightness : 0.92;
+    ctx.fillStyle = buildRepeatingGradient(0, 0, w, h, phase, 0.28 * longPressIntensity * effB);
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.strokeStyle = buildRepeatingGradient(0, 0, w, h, phase + 0.2, 0.95 * longPressIntensity * effB);
+    ctx.lineWidth = 4.5 + 3.5 * longPressIntensity;
+    ctx.stroke();
+
+    const pulse = ((Math.max(0, nowMs - longPressState.startedAtMs) % 720) / 720);
+    const maxR = Math.hypot(w, h) * 0.85;
+    const pulseColor = interpolatePaletteColor(stops, (phase + pulse) % 1);
+    ctx.beginPath();
+    ctx.arc(longPressState.anchorX, longPressState.anchorY, Math.max(14, maxR * pulse), 0, Math.PI * 2);
+    ctx.strokeStyle = hexWithAlpha(pulseColor, 0.72 * (1 - pulse) * longPressIntensity * effB);
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  // Dedicated Gesture Effects (Swipe Up Lift Arc, Swipe Delete Wave, Select All Sweep)
+  if (hasGestureEffects && gestureEffects) {
+    const effDuration = computeGestureEffectDurationMs(config.speedPercent);
+    const effB = config.enabled ? brightness : 0.88;
+    for (let i = 0; i < gestureEffects.effects.length; i++) {
+      const fx = gestureEffects.effects[i];
+      if (!fx.active) continue;
+      const elapsed = Math.max(0, nowMs - fx.startMs);
+      if (elapsed >= effDuration) {
+        fx.active = false;
+        continue;
+      }
+      const p = elapsed / effDuration;
+      const fade = (1 - p) * (1 - p);
+      const ease = 1 - (1 - p) * (1 - p);
+      const col = config.enabled
+        ? interpolatePaletteColor(stops, (phase + i * 0.2) % 1)
+        : fallbackAccentHex;
+
+      if (fx.type === "swipe_up_lift") {
+        const cx = fx.x + (fx.targetX - fx.x) * ease;
+        const cy = fx.y + (fx.targetY - fx.y) * ease;
+        ctx.beginPath();
+        ctx.moveTo(fx.x, fx.y);
+        ctx.quadraticCurveTo((fx.x + cx) * 0.5, Math.min(fx.y, cy) - 18, cx, cy);
+        ctx.strokeStyle = hexWithAlpha(col, 0.68 * fade * effB);
+        ctx.lineWidth = 6 * (1 - p * 0.4);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(cx, cy, 5.5 * (1 - p * 0.3), 0, Math.PI * 2);
+        ctx.fillStyle = hexWithAlpha("#FFFFFF", 0.86 * fade * effB);
+        ctx.fill();
+      } else if (fx.type === "delete_wave") {
+        const curX = fx.x + (fx.targetX - fx.x) * ease;
+        const x0 = Math.min(fx.x, curX) - 24;
+        const x1 = Math.max(fx.x, curX) + 12;
+        ctx.beginPath();
+        ctx.roundRect(x0, fx.y - 22, x1 - x0, 44, 12);
+        ctx.fillStyle = hexWithAlpha("#FF4D6D", 0.52 * fade * effB);
+        ctx.fill();
+      } else if (fx.type === "select_all_sweep") {
+        const sweepW = Math.max(48, w * 0.28);
+        const sweepX = -sweepW + (w + sweepW * 2) * ease;
+        ctx.beginPath();
+        ctx.roundRect(sweepX, 0, sweepW, h, 14);
+        ctx.fillStyle = hexWithAlpha(col, 0.34 * fade * effB);
+        ctx.fill();
+      }
+    }
+  }
+
+  // Spacebar Cursor Control Directional Glow Pill
+  if (hasCursorGlow && cursorGlow) {
+    const effB = config.enabled ? brightness : 0.90;
+    const col = config.enabled ? stops[0] : fallbackAccentHex;
+    const pillW = Math.min(w * 0.48, 170);
+    const cx = Math.max(pillW * 0.5, Math.min(w - pillW * 0.5, cursorGlow.x));
+    const cy = cursorGlow.y > 0 ? cursorGlow.y : h * 0.88;
+    ctx.beginPath();
+    ctx.roundRect(cx - pillW * 0.5, cy - 13, pillW, 26, 13);
+    ctx.fillStyle = hexWithAlpha(col, 0.48 * effB);
+    ctx.fill();
+
+    ctx.beginPath();
+    ctx.arc(cx + cursorGlow.direction * 16, cy, 4.5, 0, Math.PI * 2);
+    ctx.fillStyle = hexWithAlpha("#FFFFFF", 0.85 * effB);
+    ctx.fill();
   }
 
   ctx.restore();

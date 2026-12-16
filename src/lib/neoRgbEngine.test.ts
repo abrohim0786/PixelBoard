@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_NEO_RGB_CONFIG,
+  GestureEffectRingBuffer,
+  LONG_PRESS_DELAY_MS,
+  MAX_NEO_GESTURE_EFFECTS,
   MAX_NEO_SWIPE_POINTS,
   MAX_NEO_TAP_EVENTS,
   SwipeTrailRingBuffer,
@@ -9,6 +12,7 @@ import {
   clampBrightnessPercent,
   clampSpeedPercent,
   clampWaveRadiusPercent,
+  computeLongPressIntensity,
   computeSpeedMultiplier,
   computeSwipeTrailDurationMs,
   computeTapDurationMs,
@@ -104,4 +108,40 @@ test("shouldPauseLoop freezes when disabled, static mode, or Battery Saver is si
     }),
     true
   );
+});
+
+test("computeLongPressIntensity activates at 280ms and fades smoothly on release", () => {
+  assert.equal(DEFAULT_NEO_RGB_CONFIG.longPressFullRgb, true);
+  const held = {
+    active: true,
+    anchorX: 120,
+    anchorY: 160,
+    startedAtMs: 1000,
+    releasedAtMs: 0,
+  };
+  assert.equal(computeLongPressIntensity(false, held, 1500), 0);
+  assert.equal(computeLongPressIntensity(true, held, 1000 + LONG_PRESS_DELAY_MS - 1), 0);
+  assert.ok(computeLongPressIntensity(true, held, 1000 + LONG_PRESS_DELAY_MS + 90) > 0.4);
+  assert.equal(computeLongPressIntensity(true, held, 1600), 1);
+
+  const released = {
+    ...held,
+    active: false,
+    releasedAtMs: 1400,
+  };
+  assert.ok(computeLongPressIntensity(true, released, 1480) > 0.2);
+  assert.equal(computeLongPressIntensity(true, released, 1800), 0);
+});
+
+test("GestureEffectRingBuffer bounds capacity and resists clock skew", () => {
+  const buf = new GestureEffectRingBuffer();
+  for (let i = 0; i < MAX_NEO_GESTURE_EFFECTS + 5; i++) {
+    buf.push("swipe_up_lift", 10, 100, 10, 20, 2000 + i);
+  }
+  assert.equal(buf.countActive(2050, 100), MAX_NEO_GESTURE_EFFECTS);
+  assert.equal(buf.countActive(5000, 100), 0);
+
+  const skew = new GestureEffectRingBuffer();
+  skew.push("select_all_sweep", 0, 10, 300, 10, 1005);
+  assert.equal(skew.countActive(1000, 100), 1);
 });

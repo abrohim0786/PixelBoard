@@ -59,6 +59,7 @@ public final class GboardNeoRgbSettingsFeature implements GboardPatchesSettingsC
         boolean oledBacking = GboardNeoRgbSettings.readOledBacking(prefs);
         boolean batterySaverPause = GboardNeoRgbSettings.readBatterySaverPause(prefs);
         boolean swipeTrailEnabled = GboardNeoRgbSettings.readSwipeTrailEnabled(prefs);
+        boolean longPressFullRgb = GboardNeoRgbSettings.readLongPressFullRgbEnabled(prefs);
 
         List<GboardPatchesSettingsContract.Section> sections =
                 new ArrayList<GboardPatchesSettingsContract.Section>();
@@ -109,6 +110,16 @@ public final class GboardNeoRgbSettingsFeature implements GboardPatchesSettingsC
                 swipeTrailEnabled,
                 value -> {
                     GboardNeoRgbSettings.writeSwipeTrailEnabled(prefs, value);
+                    GboardNeoRgbRuntime.refreshAttachedOverlays();
+                }));
+
+        appearanceRows.add(new GboardPatchesSettingsContract.ToggleRow(
+                text(context, R.string.gboard_patches_neo_rgb_long_press_title),
+                text(context, R.string.gboard_patches_neo_rgb_long_press_summary),
+                true,
+                longPressFullRgb,
+                value -> {
+                    GboardNeoRgbSettings.writeLongPressFullRgbEnabled(prefs, value);
                     GboardNeoRgbRuntime.refreshAttachedOverlays();
                 }));
 

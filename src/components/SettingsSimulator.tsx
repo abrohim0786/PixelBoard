@@ -12,22 +12,30 @@ import {
   ExternalLink,
   Zap,
   RotateCcw,
+  Hand,
+  Type,
 } from "lucide-react";
 import type { SettingsTextResponse } from "../types/pixelboard";
 import {
   type ClipboardDurationToken,
   type PixelBoardSettingsState,
+  type UnicodeFontStyleId,
+  UNICODE_FONT_OPTIONS,
+  applyUnicodeFont,
   computeActivePhenotypeOverrides,
 } from "../lib/pixelboardRuntime";
 import {
   DEFAULT_NEO_RGB_CONFIG,
+  LONG_PRESS_DELAY_MS,
   NEO_RGB_MODE_OPTIONS,
   NEO_RGB_PALETTE_OPTIONS,
   NEO_RGB_SINGLE_COLOR_PRESETS,
   NEO_RGB_TAP_EFFECT_OPTIONS,
   type NeoRgbConfig,
+  type NeoRgbLongPressState,
   SwipeTrailRingBuffer,
   TapWaveRingBuffer,
+  computeLongPressIntensity,
   computeSpeedMultiplier,
   drawNeoRgbFrame,
   formatSpeedMultiplier,
@@ -42,6 +50,7 @@ type SettingsRoute =
   | "rambler_voice"
   | "clipboard_history"
   | "neo_rgb"
+  | "gestures_fonts"
   | "phenotype";
 
 interface SettingsSimulatorProps {
@@ -152,6 +161,14 @@ function NeoRgbMiniPreview({
   const phaseRef = useRef(0);
   const lastFrameMsRef = useRef(0);
   const rafRef = useRef<number | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const longPressStateRef = useRef<NeoRgbLongPressState>({
+    active: false,
+    anchorX: 0,
+    anchorY: 0,
+    startedAtMs: 0,
+    releasedAtMs: 0,
+  });
   const previewCfgRef = useRef<NeoRgbConfig>({ ...config, enabled: true });
   const expressiveRef = useRef(expressiveLook);
   previewCfgRef.current = { ...config, enabled: true };
@@ -187,7 +204,9 @@ function NeoRgbMiniPreview({
       expressiveRef.current ? 22 : 8,
       previewCfgRef.current,
       tapBufferRef.current,
-      swipeBufferRef.current
+      swipeBufferRef.current,
+      "#00E5FF",
+      longPressStateRef.current
     );
   }, []);
 
@@ -218,8 +237,16 @@ function NeoRgbMiniPreview({
         !batteryFrozen &&
         cfg.swipeTrailEnabled &&
         swipeBufferRef.current.countActive(nowMs, cfg.speedPercent) > 0;
+      const hasLongPress =
+        !batteryFrozen &&
+        (longPressStateRef.current.active ||
+          computeLongPressIntensity(
+            cfg.longPressFullRgb,
+            longPressStateRef.current,
+            nowMs
+          ) > 0.005);
 
-      if (!paused || hasTaps || hasSwipe) {
+      if (!paused || hasTaps || hasSwipe || hasLongPress) {
         rafRef.current = requestAnimationFrame(tick);
       }
     };
@@ -240,8 +267,16 @@ function NeoRgbMiniPreview({
       !batteryFrozen &&
       cfg.swipeTrailEnabled &&
       swipeBufferRef.current.countActive(now, cfg.speedPercent) > 0;
+    const hasLongPress =
+      !batteryFrozen &&
+      (longPressStateRef.current.active ||
+        computeLongPressIntensity(
+          cfg.longPressFullRgb,
+          longPressStateRef.current,
+          now
+        ) > 0.005);
 
-    if (!shouldPauseLoop(cfg) || hasTaps || hasSwipe) {
+    if (!shouldPauseLoop(cfg) || hasTaps || hasSwipe || hasLongPress) {
       ensureLoop();
     }
 
@@ -249,6 +284,10 @@ function NeoRgbMiniPreview({
       if (rafRef.current !== null) {
         cancelAnimationFrame(rafRef.current);
         rafRef.current = null;
+      }
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
       }
     };
   }, [config, expressiveLook, renderFrame, ensureLoop]);
@@ -285,13 +324,28 @@ function NeoRgbMiniPreview({
       engaged: false,
       strokeId: swipeTrackRef.current.strokeId + 1,
     };
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+    }
+    const now = performance.now();
+    longPressStateRef.current = {
+      active: true,
+      anchorX: x,
+      anchorY: y,
+      startedAtMs: now,
+      releasedAtMs: 0,
+    };
+    if (config.longPressFullRgb) {
+      longPressTimerRef.current = window.setTimeout(() => {
+        longPressTimerRef.current = null;
+        ensureLoop();
+      }, LONG_PRESS_DELAY_MS + 5);
+    }
   };
 
   const handleMiniPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const track = swipeTrackRef.current;
     if (!track.active || track.pointerId !== e.pointerId) return;
-    if (!config.swipeTrailEnabled) return;
-    if (config.batterySaverPause && config.simulateBatterySaver) return;
     const stage = stageRef.current;
     if (!stage) return;
     const rect = stage.getBoundingClientRect();
@@ -299,6 +353,21 @@ function NeoRgbMiniPreview({
     const y = e.clientY - rect.top;
     const dx = x - track.startX;
     const dy = y - track.startY;
+    if (dx * dx + dy * dy > 64) {
+      if (longPressTimerRef.current !== null) {
+        window.clearTimeout(longPressTimerRef.current);
+        longPressTimerRef.current = null;
+      }
+      if (longPressStateRef.current.active) {
+        longPressStateRef.current = {
+          ...longPressStateRef.current,
+          active: false,
+          releasedAtMs: performance.now(),
+        };
+      }
+    }
+    if (!config.swipeTrailEnabled) return;
+    if (config.batterySaverPause && config.simulateBatterySaver) return;
     if (!track.engaged && dx * dx + dy * dy >= 64) {
       track.engaged = true;
       const now = performance.now();
@@ -322,6 +391,18 @@ function NeoRgbMiniPreview({
   const handleMiniPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
     const track = swipeTrackRef.current;
     if (!track.active || track.pointerId !== e.pointerId) return;
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+    if (longPressStateRef.current.active) {
+      longPressStateRef.current = {
+        ...longPressStateRef.current,
+        active: false,
+        releasedAtMs: performance.now(),
+      };
+      ensureLoop();
+    }
     if (track.engaged && config.swipeTrailEnabled && stageRef.current) {
       const rect = stageRef.current.getBoundingClientRect();
       swipeBufferRef.current.push(
@@ -490,6 +571,11 @@ export const SettingsSimulator: React.FC<SettingsSimulatorProps> = ({
         );
       case "neo_rgb":
         return t("gboard_patches_neo_rgb_title", "Neo RGB LED Theme");
+      case "gestures_fonts":
+        return t(
+          "gboard_patches_gestures_title",
+          "Gestures & Stylish Fonts"
+        );
       case "phenotype":
         return "Phenotype Flag Overrides";
       default:
@@ -503,13 +589,13 @@ export const SettingsSimulator: React.FC<SettingsSimulatorProps> = ({
       className="flex flex-col overflow-hidden rounded-2xl border border-[#0F172A]/10 bg-[#F5F7FB] text-[#101828] shadow-sm dark:border-white/10 dark:bg-[#0F1217] dark:text-[#F3F5F8]"
     >
       {/* Top Toolbar matching GboardPatchesSettingsActivity */}
-      <div className="flex h-14 items-center justify-between border-b border-[#0F172A]/10 bg-white px-4 dark:border-white/10 dark:bg-[#161B22]">
-        <div className="flex items-center gap-3">
+      <div className="flex h-14 items-center justify-between gap-2 border-b border-[#0F172A]/10 bg-white px-4 dark:border-white/10 dark:bg-[#161B22]">
+        <div className="flex min-w-0 flex-1 items-center gap-2.5">
           {routeStack.length > 1 ? (
             <button
               type="button"
               onClick={popRoute}
-              className="flex h-9 w-9 items-center justify-center rounded-full text-[#101828] hover:bg-[#1A73E8]/10 dark:text-[#F3F5F8] dark:hover:bg-[#8AB4F8]/15"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[#101828] hover:bg-[#1A73E8]/10 dark:text-[#F3F5F8] dark:hover:bg-[#8AB4F8]/15"
               title="Back"
             >
               <ArrowLeft className={`h-5 w-5 ${isRtl ? "rotate-180" : ""}`} />
@@ -518,15 +604,15 @@ export const SettingsSimulator: React.FC<SettingsSimulatorProps> = ({
             <img
               src="/docs/images/icon.png"
               alt="PixelBoard"
-              className="h-7 w-7 rounded-lg object-cover"
+              className="h-7 w-7 shrink-0 rounded-lg object-cover"
             />
           )}
-          <div className="min-w-0">
+          <div className="min-w-0 flex-1">
             <div className="truncate text-base font-semibold">{pageTitle}</div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5">
           <div className="flex items-center gap-1.5 rounded-lg border border-[#0F172A]/10 bg-[#EEF3FB] px-2 py-1 text-xs dark:border-white/10 dark:bg-[#121821]">
             <Globe className="h-3.5 w-3.5 text-[#1A73E8] dark:text-[#8AB4F8]" />
             <select
@@ -639,6 +725,43 @@ export const SettingsSimulator: React.FC<SettingsSimulatorProps> = ({
                         {t(
                           "gboard_patches_neo_rgb_summary",
                           "Reactive tap waves, neon spectrum modes, and custom speed"
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                  <ChevronRight
+                    className={`h-4 w-4 shrink-0 text-[#5F6B7A] ${
+                      isRtl ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => pushRoute("gestures_fonts")}
+                  data-testid="nav-gestures-fonts"
+                  className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-start hover:bg-[#1A73E8]/5 dark:hover:bg-[#8AB4F8]/10"
+                >
+                  <div className="flex items-start gap-3">
+                    <Hand className="mt-0.5 h-5 w-5 shrink-0 text-[#1A73E8] dark:text-[#8AB4F8]" />
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                        <span>
+                          {t(
+                            "gboard_patches_gestures_title",
+                            "Gestures & Stylish Fonts"
+                          )}
+                        </span>
+                        <span className="shrink-0 whitespace-nowrap rounded-md bg-[#E8F0FE] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#1A73E8] dark:bg-[#172554] dark:text-[#8AB4F8]">
+                          {UNICODE_FONT_OPTIONS.find(
+                            (f) => f.id === settings.unicodeFontStyle
+                          )?.label ?? "Normal"}
+                        </span>
+                      </div>
+                      <div className="text-xs text-[#5F6B7A] dark:text-[#AAB3C0]">
+                        {t(
+                          "gboard_patches_gestures_summary",
+                          "Swipe up accept, words above keys, delete/select swipes, emoji & 13 Unicode fonts"
                         )}
                       </div>
                     </div>
@@ -1247,6 +1370,28 @@ export const SettingsSimulator: React.FC<SettingsSimulatorProps> = ({
                   onChange={(v) => updateNeoRgb({ swipeTrailEnabled: v })}
                 />
               </div>
+
+              <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                <div>
+                  <div className="text-sm font-medium">
+                    {t(
+                      "gboard_patches_neo_rgb_long_press_title",
+                      "Long-Press Full RGB LED"
+                    )}
+                  </div>
+                  <div className="text-xs text-[#5F6B7A] dark:text-[#AAB3C0]">
+                    {t(
+                      "gboard_patches_neo_rgb_long_press_summary",
+                      "Light up the full keyboard in reactive RGB spectrum when holding any key (≥280ms)"
+                    )}
+                  </div>
+                </div>
+                <ToggleSwitch
+                  label="Long-Press Full RGB LED"
+                  checked={settings.neoRgb.longPressFullRgb}
+                  onChange={(v) => updateNeoRgb({ longPressFullRgb: v })}
+                />
+              </div>
             </div>
 
             {/* Ambient Animation Mode */}
@@ -1595,6 +1740,220 @@ export const SettingsSimulator: React.FC<SettingsSimulatorProps> = ({
                 )}
               </span>
             </button>
+          </div>
+        )}
+
+        {currentRoute === "gestures_fonts" && (
+          <div className="space-y-3" data-testid="gestures-fonts-screen">
+            <div className="rounded-2xl bg-[#E8F0FE] p-4 text-xs text-[#101828] dark:bg-[#172554] dark:text-[#F3F5F8]">
+              Configure all 6 PixelBoard productivity gestures (with zero Glide
+              Typing conflict), contextual Hinglish/English emoji suggestions,
+              and 13 offline Stylish Unicode Fonts.
+            </div>
+
+            {/* 6 Core Gestures & Smart Suggestions */}
+            <div className="divide-y divide-[#0F172A]/10 overflow-hidden rounded-2xl border border-[#0F172A]/10 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-[#161B22]">
+              <div className="flex items-center justify-between gap-3 px-4 py-3">
+                <div>
+                  <div className="text-sm font-medium">
+                    {t(
+                      "gboard_patches_gestures_swipe_up_title",
+                      "Swipe up to accept suggestion"
+                    )}
+                  </div>
+                  <div className="text-xs text-[#5F6B7A] dark:text-[#AAB3C0]">
+                    {t(
+                      "gboard_patches_gestures_swipe_up_summary",
+                      "Flick up on left, center, or right zones to accept Slot 0, 1, or 2"
+                    )}
+                  </div>
+                </div>
+                <ToggleSwitch
+                  label="Swipe up to accept suggestion"
+                  checked={settings.swipeUpAccept}
+                  onChange={(v) => onUpdate({ swipeUpAccept: v })}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 px-4 py-3">
+                <div>
+                  <div className="text-sm font-medium">
+                    {t(
+                      "gboard_patches_gestures_words_above_title",
+                      "Words above the letters"
+                    )}
+                  </div>
+                  <div className="text-xs text-[#5F6B7A] dark:text-[#AAB3C0]">
+                    {t(
+                      "gboard_patches_gestures_words_above_summary",
+                      "Float up to 5 candidate completions above next-letter keys"
+                    )}
+                  </div>
+                </div>
+                <ToggleSwitch
+                  label="Words above the letters"
+                  checked={settings.wordsAboveLetters}
+                  onChange={(v) => onUpdate({ wordsAboveLetters: v })}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 px-4 py-3">
+                <div>
+                  <div className="text-sm font-medium">
+                    {t(
+                      "gboard_patches_gestures_swipe_delete_title",
+                      "Swipe left to delete word"
+                    )}
+                  </div>
+                  <div className="text-xs text-[#5F6B7A] dark:text-[#AAB3C0]">
+                    {t(
+                      "gboard_patches_gestures_swipe_delete_summary",
+                      "Straight horizontal leftward flick deletes the previous word without blocking Glide"
+                    )}
+                  </div>
+                </div>
+                <ToggleSwitch
+                  label="Swipe left to delete word"
+                  checked={settings.swipeDeleteWord}
+                  onChange={(v) => onUpdate({ swipeDeleteWord: v })}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 px-4 py-3">
+                <div>
+                  <div className="text-sm font-medium">
+                    {t(
+                      "gboard_patches_gestures_swipe_select_all_title",
+                      "Swipe right to select all"
+                    )}
+                  </div>
+                  <div className="text-xs text-[#5F6B7A] dark:text-[#AAB3C0]">
+                    {t(
+                      "gboard_patches_gestures_swipe_select_all_summary",
+                      "Straight rightward flick selects all text in the active input box"
+                    )}
+                  </div>
+                </div>
+                <ToggleSwitch
+                  label="Swipe right to select all"
+                  checked={settings.swipeSelectAll}
+                  onChange={(v) => onUpdate({ swipeSelectAll: v })}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 px-4 py-3">
+                <div>
+                  <div className="text-sm font-medium">
+                    {t(
+                      "gboard_patches_gestures_spacebar_cursor_title",
+                      "Spacebar cursor control"
+                    )}
+                  </div>
+                  <div className="text-xs text-[#5F6B7A] dark:text-[#AAB3C0]">
+                    {t(
+                      "gboard_patches_gestures_spacebar_cursor_summary",
+                      "Hold and drag along the spacebar to move the text cursor"
+                    )}
+                  </div>
+                </div>
+                <ToggleSwitch
+                  label="Spacebar cursor control"
+                  checked={settings.spacebarCursor}
+                  onChange={(v) => onUpdate({ spacebarCursor: v })}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 px-4 py-3">
+                <div>
+                  <div className="text-sm font-medium">
+                    {t(
+                      "gboard_patches_gestures_auto_emoji_title",
+                      "Automatic emoji suggestions"
+                    )}
+                  </div>
+                  <div className="text-xs text-[#5F6B7A] dark:text-[#AAB3C0]">
+                    {t(
+                      "gboard_patches_gestures_auto_emoji_summary",
+                      "Suggest contextual emojis for English, Hinglish/Benglish (en_in), and Hindi"
+                    )}
+                  </div>
+                </div>
+                <ToggleSwitch
+                  label="Automatic emoji suggestions"
+                  checked={settings.autoEmojiSuggest}
+                  onChange={(v) => onUpdate({ autoEmojiSuggest: v })}
+                />
+              </div>
+            </div>
+
+            {/* 13 Stylish Unicode Fonts Switcher */}
+            <div className="rounded-2xl border border-[#0F172A]/10 bg-white p-4 dark:border-white/10 dark:bg-[#161B22]">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-semibold tracking-wider text-[#1A73E8] uppercase dark:text-[#8AB4F8]">
+                  <Type className="h-3.5 w-3.5" />
+                  <span>
+                    {t(
+                      "gboard_patches_fonts_section_title",
+                      "Stylish Unicode Fonts (13 Styles)"
+                    )}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  data-testid="unicode-font-reset-btn"
+                  onClick={() => onUpdate({ unicodeFontStyle: "normal" })}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#0F172A]/10 px-2 py-1 text-[11px] font-medium text-[#5F6B7A] hover:bg-[#F5F7FB] hover:text-[#101828] dark:border-white/10 dark:text-[#AAB3C0] dark:hover:bg-[#121821] dark:hover:text-[#F3F5F8]"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>
+                    {t(
+                      "gboard_patches_fonts_reset_title",
+                      "Reset to Normal"
+                    )}
+                  </span>
+                </button>
+              </div>
+
+              <div
+                data-testid="unicode-font-live-preview"
+                className="mt-2.5 rounded-xl border border-[#0F172A]/10 bg-[#F5F7FB] px-3 py-2 text-sm font-medium text-[#101828] dark:border-white/10 dark:bg-[#0F1217] dark:text-[#F3F5F8]"
+              >
+                {applyUnicodeFont(
+                  "PixelBoard 123! 😊",
+                  settings.unicodeFontStyle
+                )}
+              </div>
+
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                {UNICODE_FONT_OPTIONS.map((opt) => {
+                  const selected = settings.unicodeFontStyle === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      data-testid={`unicode-font-${opt.id}`}
+                      onClick={() =>
+                        onUpdate({
+                          unicodeFontStyle: opt.id as UnicodeFontStyleId,
+                        })
+                      }
+                      className={`flex flex-col rounded-xl border px-3 py-2 text-start transition ${
+                        selected
+                          ? "border-[#1A73E8] bg-[#E8F0FE] text-[#1A73E8] dark:border-[#8AB4F8] dark:bg-[#172554] dark:text-[#8AB4F8]"
+                          : "border-[#0F172A]/10 hover:bg-[#F5F7FB] dark:border-white/10 dark:hover:bg-[#121821]"
+                      }`}
+                    >
+                      <span className="truncate text-sm font-semibold">
+                        {opt.preview}
+                      </span>
+                      <span className="mt-0.5 text-[10px] opacity-75">
+                        {opt.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
 

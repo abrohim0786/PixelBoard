@@ -76,6 +76,50 @@ public final class GboardNeoRgbRuntimeTest {
     }
 
     @Test
+    public void longPressOverdriveIntensityRespects280MsHoldAndFadeOut() {
+        Assert.assertEquals(
+                0f,
+                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(false, true, 1000L, 0L, 1500L),
+                0.001f);
+        Assert.assertEquals(
+                0f,
+                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(true, true, 1000L, 0L, 1279L),
+                0.001f);
+        Assert.assertTrue(
+                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(true, true, 1000L, 0L, 1370L) > 0.4f);
+        Assert.assertEquals(
+                1f,
+                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(true, true, 1000L, 0L, 1600L),
+                0.001f);
+
+        // Smooth fade out over 320ms after release when held >= 280ms
+        Assert.assertTrue(
+                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(true, false, 1000L, 1400L, 1500L) > 0.2f);
+        Assert.assertEquals(
+                0f,
+                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(true, false, 1000L, 1400L, 1800L),
+                0.001f);
+    }
+
+    @Test
+    public void gestureEffectRingBufferBoundsAndResistsClockSkew() {
+        GboardNeoRgbRuntime.GestureEffectRingBuffer buffer =
+                new GboardNeoRgbRuntime.GestureEffectRingBuffer();
+        for (int i = 0; i < GboardNeoRgbRuntime.MAX_GESTURE_EFFECTS + 4; i++) {
+            buffer.pushEffect(
+                    GboardNeoRgbRuntime.EFFECT_SWIPE_UP_LIFT_ARC,
+                    100f, 300f, 120f, 40f, 2000L + i);
+        }
+        Assert.assertEquals(GboardNeoRgbRuntime.MAX_GESTURE_EFFECTS, buffer.countActive(2050L, 100));
+        Assert.assertFalse(buffer.hasActiveEffects(5000L, 100));
+
+        GboardNeoRgbRuntime.GestureEffectRingBuffer skewed =
+                new GboardNeoRgbRuntime.GestureEffectRingBuffer();
+        skewed.pushEffect(GboardNeoRgbRuntime.EFFECT_SELECT_ALL_SWEEP, 0f, 0f, 500f, 0f, 1005L);
+        Assert.assertEquals(1, skewed.countActive(1000L, 100));
+    }
+
+    @Test
     public void lifecycleHooksSafelyIgnoreNullViews() {
         GboardNeoRgbRuntime.onKeyboardView(null);
         GboardNeoRgbRuntime.onSoftKeyPressed(null, true);

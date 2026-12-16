@@ -42,8 +42,13 @@ public final class GboardNeoRgbRuntime {
     private static final String TAG = "GboardPatches";
     static final int MAX_TAP_EVENTS = 16;
     static final int MAX_SWIPE_TRAIL_POINTS = 56;
+    static final int MAX_GESTURE_EFFECTS = 8;
+    static final long LONG_PRESS_DELAY_MS = 280L;
+    static final long LONG_PRESS_RAMP_MS = 180L;
+    static final long LONG_PRESS_FADE_MS = 320L;
     private static final long BASE_TAP_DURATION_MS = 640L;
     private static final long BASE_SWIPE_TRAIL_DURATION_MS = 480L;
+    private static final long BASE_GESTURE_EFFECT_DURATION_MS = 460L;
     private static final int OVERLAY_TAG = 0x4E454F52; // "NEOR"
 
     private static final int[] PALETTE_NEO_RAINBOW = {
@@ -84,7 +89,9 @@ public final class GboardNeoRgbRuntime {
             }
             Context context = view.getContext();
             if (!GboardNeoRgbSettings.isEnabled(context)
-                    && !GboardNeoRgbSettings.isSwipeTrailEnabled(context)) {
+                    && !GboardNeoRgbSettings.isSwipeTrailEnabled(context)
+                    && !GboardNeoRgbSettings.isLongPressFullRgbEnabled(context)
+                    && !PixelBoardGesturesRuntime.isAnyGestureAnimationActive(context)) {
                 detachOverlayIfPresent(view);
                 return;
             }
@@ -105,7 +112,9 @@ public final class GboardNeoRgbRuntime {
             }
             Context context = keyboardView.getContext();
             if (!GboardNeoRgbSettings.isEnabled(context)
-                    && !GboardNeoRgbSettings.isSwipeTrailEnabled(context)) {
+                    && !GboardNeoRgbSettings.isSwipeTrailEnabled(context)
+                    && !GboardNeoRgbSettings.isLongPressFullRgbEnabled(context)
+                    && !PixelBoardGesturesRuntime.isAnyGestureAnimationActive(context)) {
                 return;
             }
             NeoRgbOverlayView overlay = resolveOverlayForKeyboardTouch(keyboardView, event);
@@ -231,6 +240,49 @@ public final class GboardNeoRgbRuntime {
             }
             for (NeoRgbOverlayView view : active) {
                 view.post(view::reloadConfigurationFromPreferences);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static void triggerSwipeUpLiftArc(
+            float startX, float startY, float targetX, float targetY) {
+        try {
+            synchronized (overlaysByHost) {
+                for (WeakReference<NeoRgbOverlayView> ref : overlaysByHost.values()) {
+                    NeoRgbOverlayView view = ref == null ? null : ref.get();
+                    if (view != null && view.isAttachedToWindow()) {
+                        view.triggerSwipeUpLiftArc(startX, startY, targetX, targetY);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static void triggerSwipeDeleteWave(float startX, float endX, float y) {
+        try {
+            synchronized (overlaysByHost) {
+                for (WeakReference<NeoRgbOverlayView> ref : overlaysByHost.values()) {
+                    NeoRgbOverlayView view = ref == null ? null : ref.get();
+                    if (view != null && view.isAttachedToWindow()) {
+                        view.triggerSwipeDeleteWave(startX, endX, y);
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public static void triggerSelectAllSweep() {
+        try {
+            synchronized (overlaysByHost) {
+                for (WeakReference<NeoRgbOverlayView> ref : overlaysByHost.values()) {
+                    NeoRgbOverlayView view = ref == null ? null : ref.get();
+                    if (view != null && view.isAttachedToWindow()) {
+                        view.triggerSelectAllSweep();
+                    }
+                }
             }
         } catch (Throwable ignored) {
         }
@@ -520,6 +572,39 @@ public final class GboardNeoRgbRuntime {
         return Math.max(180L, Math.min(1300L, Math.round(BASE_SWIPE_TRAIL_DURATION_MS / Math.max(0.25f, mult))));
     }
 
+    public static long gestureEffectDurationMs(int speedPercent) {
+        float mult = computeSpeedMultiplier(speedPercent);
+        return Math.max(220L, Math.min(900L, Math.round(BASE_GESTURE_EFFECT_DURATION_MS / Math.max(0.25f, mult))));
+    }
+
+    /**
+     * Computes normalized Full-System RGB LED Overdrive intensity [0..1] for stationary long-press:
+     * - Returns 0 until held &ge; {@link #LONG_PRESS_DELAY_MS} (280ms).
+     * - Ramps smoothly to 1 over {@link #LONG_PRESS_RAMP_MS}.
+     * - Fades smoothly back to 0 over {@link #LONG_PRESS_FADE_MS} once released.
+     */
+    public static float computeLongPressOverdriveIntensity(
+            boolean enabled,
+            boolean holdActive,
+            long holdElapsedMs,
+            long releaseElapsedMs) {
+        if (!enabled) {
+            return 0f;
+        }
+        if (holdActive) {
+            if (holdElapsedMs < LONG_PRESS_DELAY_MS) {
+                return 0f;
+            }
+            float ramp = (holdElapsedMs - LONG_PRESS_DELAY_MS) / (float) LONG_PRESS_RAMP_MS;
+            return Math.max(0f, Math.min(1f, ramp));
+        }
+        if (releaseElapsedMs >= 0L && releaseElapsedMs < LONG_PRESS_FADE_MS) {
+            float remaining = 1f - (releaseElapsedMs / (float) LONG_PRESS_FADE_MS);
+            return Math.max(0f, Math.min(1f, remaining * remaining));
+        }
+        return 0f;
+    }
+
     public static boolean shouldPauseAnimations(
             boolean batterySaverActiveAndRespectEnabled,
             boolean motionEnabled) {
@@ -627,10 +712,10 @@ public final class GboardNeoRgbRuntime {
             int count = 0;
             for (TapEvent event : events) {
                 if (event.active) {
-                    long elapsed = nowMs - event.startMs;
-                    if (elapsed >= 0L && elapsed < durationMs) {
+                    long elapsed = Math.max(0L, nowMs - event.startMs);
+                    if (elapsed < durationMs) {
                         count++;
-                    } else if (elapsed >= durationMs) {
+                    } else {
                         event.active = false;
                     }
                 }
@@ -650,6 +735,7 @@ public final class GboardNeoRgbRuntime {
         public boolean active;
         public float x;
         public float y;
+        public float speedRatio = 1f;
         public long timeMs;
         public int strokeId;
     }
@@ -677,10 +763,15 @@ public final class GboardNeoRgbRuntime {
         }
 
         public void pushPoint(float x, float y, long timeMs, int strokeId) {
+            pushPoint(x, y, timeMs, strokeId, 1f);
+        }
+
+        public void pushPoint(float x, float y, long timeMs, int strokeId, float speedRatio) {
             SwipeTrailPoint slot = points[cursor];
             slot.active = true;
             slot.x = x;
             slot.y = y;
+            slot.speedRatio = Math.max(0.6f, Math.min(1.65f, speedRatio));
             slot.timeMs = timeMs;
             slot.strokeId = strokeId;
             cursor = (cursor + 1) % MAX_SWIPE_TRAIL_POINTS;
@@ -698,10 +789,10 @@ public final class GboardNeoRgbRuntime {
             int count = 0;
             for (SwipeTrailPoint point : points) {
                 if (point.active) {
-                    long elapsed = nowMs - point.timeMs;
-                    if (elapsed >= 0L && elapsed < durationMs) {
+                    long elapsed = Math.max(0L, nowMs - point.timeMs);
+                    if (elapsed < durationMs) {
                         count++;
-                    } else if (elapsed >= durationMs) {
+                    } else {
                         point.active = false;
                     }
                 }
@@ -710,6 +801,81 @@ public final class GboardNeoRgbRuntime {
         }
 
         public boolean hasActivePoints(long nowMs, int speedPercent) {
+            return countActive(nowMs, speedPercent) > 0;
+        }
+    }
+
+    public static final int EFFECT_SWIPE_UP_LIFT_ARC = 1;
+    public static final int EFFECT_SWIPE_DELETE_WAVE = 2;
+    public static final int EFFECT_SWIPE_SELECT_ALL_SWEEP = 3;
+
+    public static final class GestureEffectEvent {
+        public boolean active;
+        public int type;
+        public float startX;
+        public float startY;
+        public float endX;
+        public float endY;
+        public long startMs;
+    }
+
+    /**
+     * Zero-GC ring buffer for directional swipe gesture animations (lift arc, delete dissolve, select-all sweep).
+     */
+    public static final class GestureEffectRingBuffer {
+        private final GestureEffectEvent[] events = new GestureEffectEvent[MAX_GESTURE_EFFECTS];
+        private int cursor;
+
+        public GestureEffectRingBuffer() {
+            for (int i = 0; i < MAX_GESTURE_EFFECTS; i++) {
+                events[i] = new GestureEffectEvent();
+            }
+        }
+
+        public int capacity() {
+            return MAX_GESTURE_EFFECTS;
+        }
+
+        public GestureEffectEvent getAt(int index) {
+            return events[index];
+        }
+
+        public void pushEffect(int type, float startX, float startY, float endX, float endY, long startMs) {
+            GestureEffectEvent slot = events[cursor];
+            slot.active = true;
+            slot.type = type;
+            slot.startX = startX;
+            slot.startY = startY;
+            slot.endX = endX;
+            slot.endY = endY;
+            slot.startMs = startMs;
+            cursor = (cursor + 1) % MAX_GESTURE_EFFECTS;
+        }
+
+        public void clear() {
+            for (GestureEffectEvent event : events) {
+                event.active = false;
+            }
+            cursor = 0;
+        }
+
+        public int countActive(long nowMs, int speedPercent) {
+            long durationMs = gestureEffectDurationMs(speedPercent);
+            int count = 0;
+            for (GestureEffectEvent event : events) {
+                if (event.active) {
+                    long elapsed = Math.max(0L, nowMs - event.startMs);
+                    if (elapsed < durationMs) {
+                        count++;
+                    } else {
+                        event.active = false;
+                    }
+                }
+            }
+            return count;
+        }
+
+        public boolean hasActiveEffects(long nowMs, int speedPercent) {
             return countActive(nowMs, speedPercent) > 0;
         }
     }
