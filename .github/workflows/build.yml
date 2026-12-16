@@ -163,8 +163,10 @@ jobs:
               with open(path, "rb") as fh:
                   head = fh.read(200)
               sys.exit(
-                  "❌ Downloaded file is not a valid APK/APKM ZIP archive "
-                  f"(likely an HTML/Cloudflare/404 page). First bytes: {head!r}"
+                  "❌ Downloaded file is not a valid binary .apk or .apkm ZIP archive "
+                  "(the URL returned HTML/404, such as an APKMirror webpage blocked by Cloudflare or an unpublished release). "
+                  "Use a direct binary asset download URL (for example, from a published GitHub Release asset). "
+                  f"First bytes: {head!r}"
               )
 
           with zipfile.ZipFile(path, "r") as zf:
