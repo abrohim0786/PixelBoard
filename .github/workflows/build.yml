@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      gboard_apk_url:
+        description: 'Direct download URL for stock Gboard 18.8.3 arm64-v8a (.apk or .apkm)'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -31,8 +36,13 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x pixelboard-patches/gradlew
+      - name: Install Android SDK Build-Tools (35.0.0)
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "build-tools;35.0.0"
+
+      - name: Grant execute permission for gradlew and build.sh
+        run: chmod +x pixelboard-patches/gradlew build.sh
 
       - name: Run Unit Tests & Wiring Verification
         run: |
@@ -52,8 +62,203 @@ jobs:
           cd pixelboard-patches
           ./gradlew :patches:buildAndroid
 
+      - name: Sync Compiled Patch Bundle to patches/PixelBoard.mpp
+        run: |
+          COMPILED_MPP=$(find pixelboard-patches/patches/build/libs -maxdepth 1 -name 'patches-*.mpp' ! -name '*javadoc*' ! -name '*sources*' | sort | head -n 1)
+          if [[ -z "$COMPILED_MPP" || ! -f "$COMPILED_MPP" ]]; then
+            echo "❌ Compiled .mpp bundle not found in pixelboard-patches/patches/build/libs/"
+            exit 1
+          fi
+          mkdir -p patches
+          cp "$COMPILED_MPP" patches/PixelBoard.mpp
+          echo "✅ Synced $COMPILED_MPP -> patches/PixelBoard.mpp"
+
       - name: Upload Compiled Patch Bundle
         uses: actions/upload-artifact@v4
         with:
           name: pixelboard-patches-bundle
           path: pixelboard-patches/patches/build/libs/*.mpp
+
+      - name: Resolve Stock Gboard Base APK/APKM
+        id: base_apk
+        env:
+          APK_URL: ${{ inputs.gboard_apk_url || secrets.GBOARD_APK_URL }}
+        run: |
+          if [[ -z "${APK_URL:-}" ]]; then
+            echo "ℹ️ No gboard_apk_url input or GBOARD_APK_URL secret configured; skipping full APK build."
+            echo "has_apk=false" >> "$GITHUB_OUTPUT"
+            echo "apk_path=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          mkdir -p input
+          URL_PATH="${APK_URL%%\?*}"
+          if [[ "${URL_PATH,,}" == *.apkm ]]; then
+            DEST_PATH="input/gboard.apkm"
+          else
+            DEST_PATH="input/gboard.apk"
+          fi
+
+          echo "⬇️ Downloading stock Gboard base package..."
+          curl -fSL --retry 3 --retry-delay 2 -A "Mozilla/5.0" "$APK_URL" -o "$DEST_PATH"
+
+          FINAL_PATH=$(python3 - "$DEST_PATH" <<'PY'
+          import os
+          import sys
+          import zipfile
+
+          path = sys.argv[1]
+          if not os.path.isfile(path) or os.path.getsize(path) == 0:
+              sys.exit("❌ Downloaded base package is missing or empty.")
+
+          if not zipfile.is_zipfile(path):
+              with open(path, "rb") as fh:
+                  head = fh.read(200)
+              sys.exit(
+                  "❌ Downloaded file is not a valid APK/APKM ZIP archive "
+                  f"(likely an HTML/Cloudflare/404 page). First bytes: {head!r}"
+              )
+
+          with zipfile.ZipFile(path, "r") as zf:
+              names = zf.namelist()
+              is_split_bundle = any(name.lower().endswith(".apk") for name in names)
+
+          target = "input/gboard.apkm" if is_split_bundle else "input/gboard.apk"
+          if path != target:
+              os.replace(path, target)
+          print(target)
+          PY
+          )
+
+          echo "✅ Verified base package at $FINAL_PATH"
+          echo "has_apk=true" >> "$GITHUB_OUTPUT"
+          echo "apk_path=$FINAL_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Download APKEditor for .apkm Bundle
+        if: steps.base_apk.outputs.has_apk == 'true' && endsWith(steps.base_apk.outputs.apk_path, '.apkm')
+        run: |
+          if [[ -f tools/APKEditor.jar ]]; then
+            echo "✅ Using existing tools/APKEditor.jar"
+            exit 0
+          fi
+          mkdir -p tools
+          JAR_URL=$(python3 - <<'PY'
+          import json
+          import os
+          import sys
+          from urllib.request import Request, urlopen
+
+          headers = {"Accept": "application/vnd.github+json", "User-Agent": "PixelBoard-CI"}
+          token = os.environ.get("GITHUB_TOKEN")
+          if token:
+              headers["Authorization"] = f"Bearer {token}"
+
+          req = Request("https://api.github.com/repos/REAndroid/APKEditor/releases/latest", headers=headers)
+          with urlopen(req, timeout=30) as resp:
+              data = json.load(resp)
+
+          for asset in data.get("assets", []):
+              name = asset.get("name", "")
+              if name.lower().endswith(".jar"):
+                  print(asset["browser_download_url"])
+                  sys.exit(0)
+
+          sys.exit("❌ No .jar asset found in REAndroid/APKEditor latest release.")
+          PY
+          )
+          echo "⬇️ Downloading APKEditor from $JAR_URL..."
+          curl -fSL --retry 3 --retry-delay 2 "$JAR_URL" -o tools/APKEditor.jar
+          python3 -c 'import sys, zipfile; sys.exit(0 if zipfile.is_zipfile("tools/APKEditor.jar") else 1)'
+
+      - name: Ensure Patcher CLI (tools/patcher.jar)
+        if: steps.base_apk.outputs.has_apk == 'true'
+        run: |
+          if [[ -f tools/patcher.jar ]]; then
+            echo "✅ Using existing tools/patcher.jar"
+            exit 0
+          fi
+          mkdir -p tools
+          PATCHER_URL=$(python3 - <<'PY'
+          import json
+          import os
+          import sys
+          from urllib.request import Request, urlopen
+
+          headers = {"Accept": "application/vnd.github+json", "User-Agent": "PixelBoard-CI"}
+          token = os.environ.get("GITHUB_TOKEN")
+          if token:
+              headers["Authorization"] = f"Bearer {token}"
+
+          for repo in ("MorpheApp/morphe-desktop", "MorpheApp/morphe-cli"):
+              try:
+                  req = Request(f"https://api.github.com/repos/{repo}/releases/latest", headers=headers)
+                  with urlopen(req, timeout=30) as resp:
+                      data = json.load(resp)
+                  for asset in data.get("assets", []):
+                      name = asset.get("name", "").lower()
+                      if name.endswith("-all.jar") or (name.endswith(".jar") and "sources" not in name and "javadoc" not in name):
+                          print(asset["browser_download_url"])
+                          sys.exit(0)
+              except Exception:
+                  continue
+
+          sys.exit("❌ tools/patcher.jar not found in repository and could not download Morphe CLI release.")
+          PY
+          )
+          echo "⬇️ Downloading patcher CLI from $PATCHER_URL..."
+          curl -fSL --retry 3 --retry-delay 2 "$PATCHER_URL" -o tools/patcher.jar
+          python3 -c 'import sys, zipfile; sys.exit(0 if zipfile.is_zipfile("tools/patcher.jar") else 1)'
+
+      - name: Prepare Signing Keystore
+        if: steps.base_apk.outputs.has_apk == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.PIXELBOARD_KEYSTORE_BASE64 }}
+        run: |
+          if [[ -n "${KEYSTORE_B64:-}" ]]; then
+            mkdir -p tools/patcher-data
+            python3 - <<'PY'
+          import base64
+          import os
+
+          raw = "".join(os.environ["KEYSTORE_B64"].split())
+          with open("tools/patcher-data/pixelboard.keystore", "wb") as fh:
+              fh.write(base64.b64decode(raw))
+          PY
+            echo "✅ Decoded signing keystore to tools/patcher-data/pixelboard.keystore"
+          else
+            echo "ℹ️ PIXELBOARD_KEYSTORE_BASE64 not set; build.sh will auto-generate a local keystore."
+          fi
+
+      - name: Build & Sign Full PixelBoard APK
+        if: steps.base_apk.outputs.has_apk == 'true'
+        env:
+          PIXELBOARD_KEYSTORE_ALIAS: ${{ secrets.PIXELBOARD_KEYSTORE_ALIAS }}
+          PIXELBOARD_KEYSTORE_PASSWORD: ${{ secrets.PIXELBOARD_KEYSTORE_PASSWORD }}
+          PIXELBOARD_KEY_PASSWORD: ${{ secrets.PIXELBOARD_KEY_PASSWORD }}
+          PIXELBOARD_RELEASE_CERTIFICATE_SHA256: ${{ secrets.PIXELBOARD_RELEASE_CERTIFICATE_SHA256 }}
+        run: ./build.sh "${{ steps.base_apk.outputs.apk_path }}"
+
+      - name: Upload Full PixelBoard APK Artifact
+        if: steps.base_apk.outputs.has_apk == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: pixelboard-full-apk
+          path: |
+            output/PixelBoard.apk
+            output/patching-result.json
+          if-no-files-found: error
+
+      - name: Write Build Summary
+        if: always()
+        run: |
+          {
+            echo "## PixelBoard CI Summary"
+            echo ""
+            echo "- **Patch Bundle (`.mpp`)**: Compiled and synced to \`patches/PixelBoard.mpp\` (artifact: \`pixelboard-patches-bundle\`)."
+            if [[ "${{ steps.base_apk.outputs.has_apk }}" == "true" ]]; then
+              echo "- **Full Installable APK**: Built, sanitized, aligned, and signed from \`${{ steps.base_apk.outputs.apk_path }}\` (artifact: \`pixelboard-full-apk\`)."
+            else
+              echo "- **Full Installable APK**: Skipped (no \`gboard_apk_url\` input or \`GBOARD_APK_URL\` secret provided)."
+              echo "  - To build \`PixelBoard.apk\`, run **Actions -> Build & Test PixelBoard Patches -> Run workflow** with a direct \`gboard_apk_url\`, or configure the \`GBOARD_APK_URL\` repository secret."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
