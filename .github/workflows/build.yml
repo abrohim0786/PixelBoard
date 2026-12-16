@@ -125,22 +125,30 @@ jobs:
           APK_URL: ${{ inputs.gboard_apk_url || secrets.GBOARD_APK_URL }}
         run: |
           if [[ -z "${APK_URL:-}" ]]; then
-            echo "ℹ️ No gboard_apk_url input or GBOARD_APK_URL secret configured; skipping full APK build."
-            echo "has_apk=false" >> "$GITHUB_OUTPUT"
-            echo "apk_path=" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          mkdir -p input
-          URL_PATH="${APK_URL%%\?*}"
-          if [[ "${URL_PATH,,}" == *.apkm ]]; then
-            DEST_PATH="input/gboard.apkm"
+            if [[ -s "input/gboard.apkm" ]]; then
+              DEST_PATH="input/gboard.apkm"
+              echo "ℹ️ Using existing local input/gboard.apkm."
+            elif [[ -s "input/gboard.apk" ]]; then
+              DEST_PATH="input/gboard.apk"
+              echo "ℹ️ Using existing local input/gboard.apk."
+            else
+              echo "::notice title=Full APK Build Skipped::Set the GBOARD_APK_URL repository secret or pass gboard_apk_url in Run workflow to produce pixelboard-full-apk."
+              echo "has_apk=false" >> "$GITHUB_OUTPUT"
+              echo "apk_path=" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           else
-            DEST_PATH="input/gboard.apk"
-          fi
+            mkdir -p input
+            URL_PATH="${APK_URL%%\?*}"
+            if [[ "${URL_PATH,,}" == *.apkm ]]; then
+              DEST_PATH="input/gboard.apkm"
+            else
+              DEST_PATH="input/gboard.apk"
+            fi
 
-          echo "⬇️ Downloading stock Gboard base package..."
-          curl -fSL --retry 3 --retry-delay 2 -A "Mozilla/5.0" "$APK_URL" -o "$DEST_PATH"
+            echo "⬇️ Downloading stock Gboard base package..."
+            curl -fSL --retry 3 --retry-delay 2 -A "Mozilla/5.0" "$APK_URL" -o "$DEST_PATH"
+          fi
 
           FINAL_PATH=$(python3 - "$DEST_PATH" <<'PY'
           import os
@@ -297,14 +305,16 @@ jobs:
       - name: Write Build Summary
         if: always()
         run: |
-          {
-            echo "## PixelBoard CI Summary"
-            echo ""
-            echo "- **Patch Bundle (`.mpp`)**: Compiled and synced to \`patches/PixelBoard.mpp\` (artifact: \`pixelboard-patches-bundle\`)."
-            if [[ "${{ steps.base_apk.outputs.has_apk }}" == "true" ]]; then
-              echo "- **Full Installable APK**: Built, sanitized, aligned, and signed from \`${{ steps.base_apk.outputs.apk_path }}\` (artifact: \`pixelboard-full-apk\`)."
-            else
-              echo "- **Full Installable APK**: Skipped (no \`gboard_apk_url\` input or \`GBOARD_APK_URL\` secret provided)."
-              echo "  - To build \`PixelBoard.apk\`, run **Actions -> Build & Test PixelBoard Patches -> Run workflow** with a direct \`gboard_apk_url\`, or configure the \`GBOARD_APK_URL\` repository secret."
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
+          cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          ## PixelBoard CI Summary
+
+          - **Patch Bundle (`.mpp`)**: Compiled and synced to `patches/PixelBoard.mpp` (artifact: `pixelboard-patches-bundle`).
+          EOF
+          if [[ "${{ steps.base_apk.outputs.has_apk }}" == "true" ]]; then
+            printf '%s\n' "- **Full Installable APK**: Built, sanitized, aligned, and signed from \`${{ steps.base_apk.outputs.apk_path }}\` (artifact: \`pixelboard-full-apk\`)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            cat <<'EOF' >> "$GITHUB_STEP_SUMMARY"
+          - **Full Installable APK**: Skipped (no `gboard_apk_url` input, `GBOARD_APK_URL` secret, or local `input/gboard.apk[m]` found).
+            - To build `PixelBoard.apk`, run **Actions -> Build & Test PixelBoard Patches -> Run workflow** with a direct `gboard_apk_url`, or configure the `GBOARD_APK_URL` repository secret.
+          EOF
+          fi
