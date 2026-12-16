@@ -3065,6 +3065,14 @@
         <translation locale="en">Off</translation>
         <translation locale="hi">बंद</translation>
     </string>
+    <string name="gboard_patches_neo_rgb_swipe_trail_title">
+        <translation locale="en">Neo &amp; Accent Swipe Trail</translation>
+        <translation locale="hi">नियो और एक्सेंट स्वाइप ट्रेल</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_swipe_trail_summary">
+        <translation locale="en">Render smooth neon glide trails under Neo RGB and a matching accent ribbon on standard themes</translation>
+        <translation locale="hi">नियो RGB पर स्मूद नियॉन ग्लाइड ट्रेल और सामान्य थीम पर मैचिंग एक्सेंट रिबन दिखाएँ</translation>
+    </string>
     <string name="gboard_patches_neo_rgb_palette_title">
         <translation locale="en">Neo Color Palette</translation>
         <translation locale="hi">नियो कलर पैलेट</translation>

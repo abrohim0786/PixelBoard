@@ -34,6 +34,8 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
     private static final float MAX_FRAME_DT_SECONDS = 0.050f;
     private static final float BASE_PHASE_SPEED = 0.34f;
     private static final float OLED_BACKING_BASE_ALPHA = 0.24f;
+    private static final float SWIPE_ACTIVATION_SLOP_DP = 8f;
+    private static final float MIN_SWIPE_STEP_DP = 2.5f;
 
     private final Paint oledPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ambientPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -42,16 +44,22 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
     private final Paint tapFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint tapRingPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint crossBeamPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint swipeAuraPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint swipeGlowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint swipeCorePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final RectF boundsRect = new RectF();
     private final RectF keyGlowRect = new RectF();
     private final RectF crossBeamRect = new RectF();
     private final Path clipPath = new Path();
     private final Path topContourPath = new Path();
+    private final Path swipePath = new Path();
     private final Matrix shaderMatrix = new Matrix();
 
     private final GboardNeoRgbRuntime.TapEventRingBuffer tapBuffer =
             new GboardNeoRgbRuntime.TapEventRingBuffer();
+    private final GboardNeoRgbRuntime.SwipeTrailRingBuffer swipeBuffer =
+            new GboardNeoRgbRuntime.SwipeTrailRingBuffer();
 
     private LinearGradient horizontalShader;
     private LinearGradient diagonalShader;
@@ -64,6 +72,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
     private int builtHeight;
 
     private boolean enabled;
+    private boolean swipeTrailEnabled = GboardNeoRgbSettings.DEFAULT_SWIPE_TRAIL_ENABLED;
     private String mode = GboardNeoRgbSettings.DEFAULT_MODE;
     private String tapEffect = GboardNeoRgbSettings.DEFAULT_TAP_EFFECT;
     private String paletteId = GboardNeoRgbSettings.DEFAULT_PALETTE;
@@ -74,6 +83,16 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
     private boolean oledBacking = GboardNeoRgbSettings.DEFAULT_OLED_BACKING;
     private boolean batterySaverPause = GboardNeoRgbSettings.DEFAULT_BATTERY_SAVER_PAUSE;
     private boolean forcePreviewActive;
+    private int standardAccentColor = 0xFF00E5FF;
+    private boolean standardAccentSampled;
+
+    private int activePointerId = MotionEvent.INVALID_POINTER_ID;
+    private boolean swipeEngaged;
+    private int swipeStrokeCounter;
+    private float swipeDownX;
+    private float swipeDownY;
+    private float lastRecordedSwipeX;
+    private float lastRecordedSwipeY;
 
     private float topCornerRadiusDp = 28f;
     private float density = 1f;
@@ -109,6 +128,18 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
 
         crossBeamPaint.setStyle(Paint.Style.FILL);
 
+        swipeAuraPaint.setStyle(Paint.Style.STROKE);
+        swipeAuraPaint.setStrokeCap(Paint.Cap.ROUND);
+        swipeAuraPaint.setStrokeJoin(Paint.Join.ROUND);
+
+        swipeGlowPaint.setStyle(Paint.Style.STROKE);
+        swipeGlowPaint.setStrokeCap(Paint.Cap.ROUND);
+        swipeGlowPaint.setStrokeJoin(Paint.Join.ROUND);
+
+        swipeCorePaint.setStyle(Paint.Style.STROKE);
+        swipeCorePaint.setStrokeCap(Paint.Cap.ROUND);
+        swipeCorePaint.setStrokeJoin(Paint.Join.ROUND);
+
         reloadConfigurationFromPreferences();
     }
 
@@ -127,6 +158,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         try {
             Context ctx = getContext();
             this.enabled = forcePreviewActive || GboardNeoRgbSettings.isEnabled(ctx);
+            this.swipeTrailEnabled = GboardNeoRgbSettings.isSwipeTrailEnabled(ctx);
             this.mode = GboardNeoRgbSettings.getMode(ctx);
             this.tapEffect = GboardNeoRgbSettings.getTapEffect(ctx);
             this.paletteId = GboardNeoRgbSettings.getPalette(ctx);
@@ -136,6 +168,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
             this.waveRadiusPercent = GboardNeoRgbSettings.getWaveRadiusPercent(ctx);
             this.oledBacking = GboardNeoRgbSettings.isOledBackingEnabled(ctx);
             this.batterySaverPause = GboardNeoRgbSettings.isBatterySaverPauseEnabled(ctx);
+            this.standardAccentSampled = false;
 
             boolean expressive = GboardExpressiveLookSettings.isEnabled(ctx);
             this.topCornerRadiusDp = expressive
@@ -166,8 +199,127 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         }
     }
 
+    public void onSwipeTouchEvent(MotionEvent event, float offsetX, float offsetY) {
+        try {
+            if (event == null || (!enabled && !swipeTrailEnabled)) {
+                return;
+            }
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                activePointerId = event.getPointerId(0);
+                swipeDownX = event.getX(0) + offsetX;
+                swipeDownY = event.getY(0) + offsetY;
+                lastRecordedSwipeX = swipeDownX;
+                lastRecordedSwipeY = swipeDownY;
+                swipeEngaged = false;
+                return;
+            }
+
+            if (action == MotionEvent.ACTION_MOVE) {
+                int pointerIndex = activePointerId == MotionEvent.INVALID_POINTER_ID
+                        ? 0
+                        : event.findPointerIndex(activePointerId);
+                if (pointerIndex < 0) {
+                    pointerIndex = 0;
+                    activePointerId = event.getPointerId(0);
+                }
+                int historySize = event.getHistorySize();
+                for (int h = 0; h < historySize; h++) {
+                    recordSwipeSample(
+                            event.getHistoricalX(pointerIndex, h) + offsetX,
+                            event.getHistoricalY(pointerIndex, h) + offsetY,
+                            event.getHistoricalEventTime(h));
+                }
+                recordSwipeSample(
+                        event.getX(pointerIndex) + offsetX,
+                        event.getY(pointerIndex) + offsetY,
+                        event.getEventTime());
+                return;
+            }
+
+            if (action == MotionEvent.ACTION_POINTER_UP) {
+                int upIndex = event.getActionIndex();
+                if (event.getPointerId(upIndex) == activePointerId) {
+                    if (swipeEngaged) {
+                        recordSwipeSample(
+                                event.getX(upIndex) + offsetX,
+                                event.getY(upIndex) + offsetY,
+                                event.getEventTime());
+                    }
+                    activePointerId = MotionEvent.INVALID_POINTER_ID;
+                    swipeEngaged = false;
+                }
+                return;
+            }
+
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                if (swipeEngaged) {
+                    int pointerIndex = activePointerId == MotionEvent.INVALID_POINTER_ID
+                            ? 0
+                            : event.findPointerIndex(activePointerId);
+                    if (pointerIndex >= 0 && pointerIndex < event.getPointerCount()) {
+                        swipeBuffer.pushPoint(
+                                event.getX(pointerIndex) + offsetX,
+                                event.getY(pointerIndex) + offsetY,
+                                event.getEventTime(),
+                                swipeStrokeCounter);
+                        ensureFrameLoopIfNeeded();
+                        invalidate();
+                    }
+                }
+                activePointerId = MotionEvent.INVALID_POINTER_ID;
+                swipeEngaged = false;
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void recordSwipeSample(float x, float y, long eventTimeMs) {
+        if (!swipeTrailEnabled) {
+            return;
+        }
+        if (!swipeEngaged) {
+            float dx = x - swipeDownX;
+            float dy = y - swipeDownY;
+            float slopPx = SWIPE_ACTIVATION_SLOP_DP * density;
+            if ((dx * dx + dy * dy) < (slopPx * slopPx)) {
+                return;
+            }
+            swipeEngaged = true;
+            swipeStrokeCounter++;
+            if (!standardAccentSampled && !enabled) {
+                standardAccentColor = GboardNeoRgbRuntime.sampleStandardAccentColor(getRootView());
+                standardAccentSampled = true;
+            }
+            swipeBuffer.pushPoint(swipeDownX, swipeDownY, eventTimeMs, swipeStrokeCounter);
+            swipeBuffer.pushPoint(x, y, eventTimeMs, swipeStrokeCounter);
+            lastRecordedSwipeX = x;
+            lastRecordedSwipeY = y;
+            if (getVisibility() != View.VISIBLE) {
+                setVisibility(View.VISIBLE);
+            }
+            ensureFrameLoopIfNeeded();
+            invalidate();
+            return;
+        }
+        float stepDx = x - lastRecordedSwipeX;
+        float stepDy = y - lastRecordedSwipeY;
+        float minStepPx = MIN_SWIPE_STEP_DP * density;
+        if ((stepDx * stepDx + stepDy * stepDy) >= (minStepPx * minStepPx)) {
+            swipeBuffer.pushPoint(x, y, eventTimeMs, swipeStrokeCounter);
+            lastRecordedSwipeX = x;
+            lastRecordedSwipeY = y;
+            if (getVisibility() != View.VISIBLE) {
+                setVisibility(View.VISIBLE);
+            }
+            ensureFrameLoopIfNeeded();
+            invalidate();
+        }
+    }
+
     public void clearTaps() {
         tapBuffer.clear();
+        swipeBuffer.clear();
         invalidate();
     }
 
@@ -291,7 +443,9 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
     }
 
     private void syncVisibilityAndLoop() {
-        if (!enabled) {
+        long nowMs = SystemClock.uptimeMillis();
+        boolean hasActiveSwipe = swipeTrailEnabled && swipeBuffer.hasActivePoints(nowMs, speedPercent);
+        if (!enabled && !hasActiveSwipe) {
             setVisibility(View.GONE);
             stopFrameLoop();
             return;
@@ -317,19 +471,22 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
     }
 
     private boolean shouldRunContinuousLoop() {
-        if (!enabled || !isAttachedToWindow() || getVisibility() != View.VISIBLE) {
+        if (!isAttachedToWindow() || getVisibility() != View.VISIBLE) {
             return false;
+        }
+        long nowMs = SystemClock.uptimeMillis();
+        boolean hasActiveSwipe = swipeTrailEnabled && swipeBuffer.hasActivePoints(nowMs, speedPercent);
+        if (!enabled) {
+            return hasActiveSwipe;
         }
         if (GboardNeoRgbRuntime.shouldPauseAnimations(
                 batterySaverPause && isPowerSaveActive(),
                 M3ExpressiveMotion.shouldAnimate(getContext()))) {
             return false;
         }
-        if (GboardNeoRgbSettings.MODE_STATIC_NEO.equals(mode)) {
-            return tapBuffer.hasActiveTaps(SystemClock.uptimeMillis(), speedPercent);
-        }
-        if (GboardNeoRgbSettings.MODE_TAP_WAVE.equals(mode)) {
-            return tapBuffer.hasActiveTaps(SystemClock.uptimeMillis(), speedPercent);
+        if (GboardNeoRgbSettings.MODE_STATIC_NEO.equals(mode)
+                || GboardNeoRgbSettings.MODE_TAP_WAVE.equals(mode)) {
+            return hasActiveSwipe || tapBuffer.hasActiveTaps(nowMs, speedPercent);
         }
         return true;
     }
@@ -359,6 +516,9 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         frameCallbackScheduled = false;
         if (!shouldRunContinuousLoop()) {
             lastFrameNanos = 0L;
+            if (!enabled) {
+                setVisibility(View.GONE);
+            }
             return;
         }
         if (lastFrameNanos != 0L) {
@@ -377,12 +537,16 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         if (shouldRunContinuousLoop()) {
             frameCallbackScheduled = true;
             Choreographer.getInstance().postFrameCallback(this);
+        } else if (!enabled) {
+            setVisibility(View.GONE);
         }
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
-        if (!enabled) {
+        long nowMs = SystemClock.uptimeMillis();
+        boolean hasActiveSwipe = swipeTrailEnabled && swipeBuffer.hasActivePoints(nowMs, speedPercent);
+        if (!enabled && !hasActiveSwipe) {
             return;
         }
         int w = getWidth();
@@ -396,28 +560,34 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         }
 
         float brightness = brightnessPercent / 100f;
-        long nowMs = SystemClock.uptimeMillis();
         int saveCount = canvas.save();
         try {
             canvas.clipPath(clipPath);
 
-            // 1. Optional Neo OLED dark backing (protects keycap contrast without muddying labels)
-            if (oledBacking) {
-                int oledAlpha = Math.round(255f * OLED_BACKING_BASE_ALPHA * (0.55f + 0.45f * brightness));
-                oledPaint.setAlpha(Math.max(12, Math.min(90, oledAlpha)));
-                canvas.drawRect(0f, 0f, w, h, oledPaint);
+            if (enabled) {
+                // 1. Optional Neo OLED dark backing (protects keycap contrast without muddying labels)
+                if (oledBacking) {
+                    int oledAlpha = Math.round(255f * OLED_BACKING_BASE_ALPHA * (0.55f + 0.45f * brightness));
+                    oledPaint.setAlpha(Math.max(12, Math.min(90, oledAlpha)));
+                    canvas.drawRect(0f, 0f, w, h, oledPaint);
+                }
+
+                // 2. Ambient RGB Mode
+                drawAmbientLayer(canvas, w, h, brightness);
+
+                // 3. Reactive Tap Wave / Cross-Beam / Neon Burst Events
+                if (!GboardNeoRgbSettings.TAP_OFF.equals(tapEffect)) {
+                    drawTapEvents(canvas, w, h, brightness, nowMs);
+                }
+
+                // 4. Synchronized 2.5dp top rounded contour LED bar
+                drawTopContour(canvas, w, brightness);
             }
 
-            // 2. Ambient RGB Mode
-            drawAmbientLayer(canvas, w, h, brightness);
-
-            // 3. Reactive Tap Wave / Cross-Beam / Neon Burst Events
-            if (!GboardNeoRgbSettings.TAP_OFF.equals(tapEffect)) {
-                drawTapEvents(canvas, w, h, brightness, nowMs);
+            // 5. Smooth Neo RGB / Accent Swipe Trail Ribbon
+            if (hasActiveSwipe) {
+                drawSwipeTrail(canvas, brightness, nowMs);
             }
-
-            // 4. Synchronized 2.5dp top rounded contour LED bar
-            drawTopContour(canvas, w, brightness);
         } finally {
             canvas.restoreToCount(saveCount);
         }
@@ -615,6 +785,99 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
                         Math.max(14f * density, tap.keyHeight * 0.55f) + 18f * density * easeOut,
                         tapRingPaint);
             }
+        }
+    }
+
+    private void drawSwipeTrail(Canvas canvas, float brightness, long nowMs) {
+        if (!enabled && !standardAccentSampled) {
+            standardAccentColor = GboardNeoRgbRuntime.sampleStandardAccentColor(getRootView());
+            standardAccentSampled = true;
+        }
+        long durationMs = GboardNeoRgbRuntime.swipeTrailDurationMs(speedPercent);
+        float effectiveBrightness = enabled ? brightness : 0.85f;
+        int cap = swipeBuffer.capacity();
+        int cursor = swipeBuffer.cursor();
+
+        GboardNeoRgbRuntime.SwipeTrailPoint prevPrev = null;
+        GboardNeoRgbRuntime.SwipeTrailPoint prev = null;
+        float lastX = 0f;
+        float lastY = 0f;
+        int headColor = enabled ? activePaletteColors[0] : standardAccentColor;
+        float headLife = 0f;
+        boolean hasHead = false;
+
+        for (int step = 0; step < cap; step++) {
+            GboardNeoRgbRuntime.SwipeTrailPoint curr = swipeBuffer.getAt((cursor + step) % cap);
+            if (!curr.active) {
+                continue;
+            }
+            long elapsed = nowMs - curr.timeMs;
+            if (elapsed < 0L || elapsed >= durationMs) {
+                curr.active = false;
+                continue;
+            }
+            if (prev == null || prev.strokeId != curr.strokeId) {
+                prevPrev = null;
+                prev = curr;
+                continue;
+            }
+
+            float life = 1f - (elapsed / (float) durationMs);
+            float fade = life * life;
+            float taper = 0.22f + 0.78f * life;
+            int color = enabled
+                    ? GboardNeoRgbRuntime.interpolatePaletteColor(
+                            activePaletteColors,
+                            (phase + (step / (float) cap) * 0.65f) % 1f)
+                    : standardAccentColor;
+            int coreColor = KeyboardThemeColors.blendColors(color, 0xFFFFFFFF, 0.45f * life);
+
+            swipePath.reset();
+            if (prevPrev != null && prevPrev.strokeId == curr.strokeId) {
+                float mid1X = (prevPrev.x + prev.x) * 0.5f;
+                float mid1Y = (prevPrev.y + prev.y) * 0.5f;
+                float mid2X = (prev.x + curr.x) * 0.5f;
+                float mid2Y = (prev.y + curr.y) * 0.5f;
+                swipePath.moveTo(mid1X, mid1Y);
+                swipePath.quadTo(prev.x, prev.y, mid2X, mid2Y);
+            } else {
+                swipePath.moveTo(prev.x, prev.y);
+                swipePath.lineTo(curr.x, curr.y);
+            }
+
+            // Soft outer neon/accent aura
+            swipeAuraPaint.setColor(color);
+            swipeAuraPaint.setStrokeWidth((14f * density) * taper);
+            swipeAuraPaint.setAlpha(Math.round(44f * fade * effectiveBrightness));
+            canvas.drawPath(swipePath, swipeAuraPaint);
+
+            // Mid bloom ribbon
+            swipeGlowPaint.setColor(color);
+            swipeGlowPaint.setStrokeWidth((7f * density) * taper);
+            swipeGlowPaint.setAlpha(Math.round(135f * fade * effectiveBrightness));
+            canvas.drawPath(swipePath, swipeGlowPaint);
+
+            // Crisp luminous core
+            swipeCorePaint.setColor(coreColor);
+            swipeCorePaint.setStrokeWidth((3f * density) * taper);
+            swipeCorePaint.setAlpha(Math.round(235f * fade * effectiveBrightness));
+            canvas.drawPath(swipePath, swipeCorePaint);
+
+            lastX = curr.x;
+            lastY = curr.y;
+            headColor = coreColor;
+            headLife = fade;
+            hasHead = true;
+
+            prevPrev = prev;
+            prev = curr;
+        }
+
+        // Luminous fingertip spark on active stroke head
+        if (hasHead && headLife > 0.1f) {
+            tapFillPaint.setColor(headColor);
+            tapFillPaint.setAlpha(Math.round(190f * headLife * effectiveBrightness));
+            canvas.drawCircle(lastX, lastY, 4.2f * density * (0.5f + 0.5f * headLife), tapFillPaint);
         }
     }
 }

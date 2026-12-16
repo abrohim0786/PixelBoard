@@ -23,6 +23,7 @@ import android.graphics.drawable.InsetDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.util.Log;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewTreeObserver;
@@ -268,6 +269,10 @@ public final class GboardExpressiveLookRuntime {
         } catch (Throwable throwable) {
             Log.w(TAG, "[expressive] voice toolbar setup failed", throwable);
         }
+    }
+
+    public static void onKeyboardTouchEvent(View keyboardView, MotionEvent event) {
+        GboardNeoRgbRuntime.onKeyboardTouchEvent(keyboardView, event);
     }
 
     /**

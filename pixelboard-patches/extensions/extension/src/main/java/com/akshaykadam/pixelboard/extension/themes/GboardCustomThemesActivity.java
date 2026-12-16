@@ -20,7 +20,7 @@ import com.akshaykadam.pixelboard.extension.settings.GboardSettingsText;
 import java.util.List;
 
 /**
- * Lightweight ACTION_VIEW receiver for external Rboard (.pack / .zip) theme files.
+ * Lightweight ACTION_VIEW receiver for external (.pack / .zip) custom theme files.
  * Imports the theme archive and forwards immediately into Gboard's native Theme section.
  */
 public final class GboardCustomThemesActivity extends Activity {

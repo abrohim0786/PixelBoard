@@ -47,7 +47,7 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
- * Imports, lists, applies, and deletes Rboard (.pack / .zip) custom themes
+ * Imports, lists, applies, and deletes external (.pack / .zip) custom themes
  * using Gboard's native {@code files:<name>.zip} theme loader.
  */
 public final class GboardCustomThemeManager {
@@ -207,7 +207,7 @@ public final class GboardCustomThemeManager {
             }
         }
         if (imported.isEmpty()) {
-            throw new IOException("No valid Rboard theme (metadata.json / .css) found");
+            throw new IOException("No valid custom theme (metadata.json / .css) found");
         }
         return imported;
     }

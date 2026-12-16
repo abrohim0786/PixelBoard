@@ -8,6 +8,7 @@
 package com.akshaykadam.pixelboard.extension.keyboard;
 
 import android.content.Context;
+import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.ColorFilter;
@@ -17,6 +18,7 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.util.Log;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
@@ -39,7 +41,9 @@ import java.util.WeakHashMap;
 public final class GboardNeoRgbRuntime {
     private static final String TAG = "GboardPatches";
     static final int MAX_TAP_EVENTS = 16;
+    static final int MAX_SWIPE_TRAIL_POINTS = 56;
     private static final long BASE_TAP_DURATION_MS = 640L;
+    private static final long BASE_SWIPE_TRAIL_DURATION_MS = 480L;
     private static final int OVERLAY_TAG = 0x4E454F52; // "NEOR"
 
     private static final int[] PALETTE_NEO_RAINBOW = {
@@ -64,6 +68,7 @@ public final class GboardNeoRgbRuntime {
             Collections.synchronizedMap(new WeakHashMap<View, Boolean>());
     private static final int[] tmpHostLoc = new int[2];
     private static final int[] tmpKeyLoc = new int[2];
+    private static final int[] tmpTouchLoc = new int[2];
 
     private GboardNeoRgbRuntime() {
     }
@@ -78,13 +83,46 @@ public final class GboardNeoRgbRuntime {
                 return;
             }
             Context context = view.getContext();
-            if (!GboardNeoRgbSettings.isEnabled(context)) {
+            if (!GboardNeoRgbSettings.isEnabled(context)
+                    && !GboardNeoRgbSettings.isSwipeTrailEnabled(context)) {
                 detachOverlayIfPresent(view);
                 return;
             }
             view.post(() -> attachOrUpdateOverlaySafely(view));
         } catch (Throwable throwable) {
             Log.w(TAG, "[neo-rgb] onKeyboardView failed", throwable);
+        }
+    }
+
+    /**
+     * Passive touch observer hooked from {@code SoftKeyboardView.dispatchTouchEvent}.
+     * Never alters event return values or intercepts touch dispatch.
+     */
+    public static void onKeyboardTouchEvent(View keyboardView, MotionEvent event) {
+        try {
+            if (keyboardView == null || event == null) {
+                return;
+            }
+            Context context = keyboardView.getContext();
+            if (!GboardNeoRgbSettings.isEnabled(context)
+                    && !GboardNeoRgbSettings.isSwipeTrailEnabled(context)) {
+                return;
+            }
+            NeoRgbOverlayView overlay = resolveOverlayForKeyboardTouch(keyboardView, event);
+            if (overlay == null) {
+                return;
+            }
+            float offsetX = 0f;
+            float offsetY = 0f;
+            if (overlay.isAttachedToWindow() && keyboardView.isAttachedToWindow()) {
+                overlay.getLocationOnScreen(tmpHostLoc);
+                keyboardView.getLocationOnScreen(tmpTouchLoc);
+                offsetX = tmpTouchLoc[0] - tmpHostLoc[0];
+                offsetY = tmpTouchLoc[1] - tmpHostLoc[1];
+            }
+            overlay.onSwipeTouchEvent(event, offsetX, offsetY);
+        } catch (Throwable throwable) {
+            Log.w(TAG, "[neo-rgb] onKeyboardTouchEvent failed", throwable);
         }
     }
 
@@ -258,6 +296,85 @@ public final class GboardNeoRgbRuntime {
         return null;
     }
 
+    private static NeoRgbOverlayView resolveOverlayForKeyboardTouch(View keyboardView, MotionEvent event) {
+        WeakReference<NeoRgbOverlayView> ref = overlaysByHost.get(keyboardView);
+        NeoRgbOverlayView tracked = ref == null ? null : ref.get();
+        if (tracked != null && tracked.isAttachedToWindow()) {
+            return tracked;
+        }
+        if (keyboardView instanceof ViewGroup) {
+            NeoRgbOverlayView existing = findExistingOverlay((ViewGroup) keyboardView);
+            if (existing != null && existing.isAttachedToWindow()) {
+                overlaysByHost.put(keyboardView, new WeakReference<NeoRgbOverlayView>(existing));
+                return existing;
+            }
+        }
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+            if (keyboardView.isAttachedToWindow()) {
+                attachOrUpdateOverlaySafely(keyboardView);
+                ViewGroup host = findKeyboardContainerHost(keyboardView);
+                if (host != null) {
+                    WeakReference<NeoRgbOverlayView> createdRef = overlaysByHost.get(host);
+                    return createdRef == null ? findExistingOverlay(host) : createdRef.get();
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Samples the active keyboard theme accent color (IME action pill or luminance-adaptive
+     * fallback) once on attach/reload so standard themes get a cohesive swipe trail with zero
+     * per-frame sampling cost.
+     */
+    public static int sampleStandardAccentColor(View root) {
+        try {
+            if (root == null) {
+                return 0xFF00E5FF;
+            }
+            int keyboardBg = KeyboardThemeColors.extractKeyboardBackgroundColor(root);
+            View actionKey = findShownViewByEntryName(root, "key_pos_ime_action");
+            if (actionKey != null) {
+                int fill = KeyboardThemeColors.extractKeyFillColor(actionKey, keyboardBg);
+                if (fill != 0 && (keyboardBg == 0
+                        || KeyboardThemeColors.colorDistance(fill, keyboardBg) >= 24)) {
+                    return fill | 0xFF000000;
+                }
+            }
+            if (keyboardBg != 0 && !KeyboardThemeColors.isDark(keyboardBg)) {
+                return 0xFF1A73E8;
+            }
+        } catch (Throwable ignored) {
+        }
+        return 0xFF00E5FF;
+    }
+
+    private static View findShownViewByEntryName(View view, String entryName) {
+        if (view == null || view.getVisibility() != View.VISIBLE) {
+            return null;
+        }
+        int id = view.getId();
+        if (id != View.NO_ID && (id >>> 24) != 0x01) {
+            try {
+                if (entryName.equals(view.getResources().getResourceEntryName(id))) {
+                    return view;
+                }
+            } catch (Resources.NotFoundException ignored) {
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = group.getChildCount() - 1; i >= 0; i--) {
+                View found = findShownViewByEntryName(group.getChildAt(i), entryName);
+                if (found != null) {
+                    return found;
+                }
+            }
+        }
+        return null;
+    }
+
     private static ViewGroup findKeyboardContainerHost(View candidate) {
         if (candidate == null) {
             return null;
@@ -398,6 +515,11 @@ public final class GboardNeoRgbRuntime {
         return Math.max(200L, Math.min(1800L, Math.round(BASE_TAP_DURATION_MS / Math.max(0.25f, mult))));
     }
 
+    public static long swipeTrailDurationMs(int speedPercent) {
+        float mult = computeSpeedMultiplier(speedPercent);
+        return Math.max(180L, Math.min(1300L, Math.round(BASE_SWIPE_TRAIL_DURATION_MS / Math.max(0.25f, mult))));
+    }
+
     public static boolean shouldPauseAnimations(
             boolean batterySaverActiveAndRespectEnabled,
             boolean motionEnabled) {
@@ -517,6 +639,77 @@ public final class GboardNeoRgbRuntime {
         }
 
         public boolean hasActiveTaps(long nowMs, int speedPercent) {
+            return countActive(nowMs, speedPercent) > 0;
+        }
+    }
+
+    /**
+     * Pre-allocated fixed-capacity ring buffer for zero-GC fluid swipe trail strokes.
+     */
+    public static final class SwipeTrailPoint {
+        public boolean active;
+        public float x;
+        public float y;
+        public long timeMs;
+        public int strokeId;
+    }
+
+    public static final class SwipeTrailRingBuffer {
+        private final SwipeTrailPoint[] points = new SwipeTrailPoint[MAX_SWIPE_TRAIL_POINTS];
+        private int cursor;
+
+        public SwipeTrailRingBuffer() {
+            for (int i = 0; i < MAX_SWIPE_TRAIL_POINTS; i++) {
+                points[i] = new SwipeTrailPoint();
+            }
+        }
+
+        public int capacity() {
+            return MAX_SWIPE_TRAIL_POINTS;
+        }
+
+        public int cursor() {
+            return cursor;
+        }
+
+        public SwipeTrailPoint getAt(int index) {
+            return points[index];
+        }
+
+        public void pushPoint(float x, float y, long timeMs, int strokeId) {
+            SwipeTrailPoint slot = points[cursor];
+            slot.active = true;
+            slot.x = x;
+            slot.y = y;
+            slot.timeMs = timeMs;
+            slot.strokeId = strokeId;
+            cursor = (cursor + 1) % MAX_SWIPE_TRAIL_POINTS;
+        }
+
+        public void clear() {
+            for (SwipeTrailPoint point : points) {
+                point.active = false;
+            }
+            cursor = 0;
+        }
+
+        public int countActive(long nowMs, int speedPercent) {
+            long durationMs = swipeTrailDurationMs(speedPercent);
+            int count = 0;
+            for (SwipeTrailPoint point : points) {
+                if (point.active) {
+                    long elapsed = nowMs - point.timeMs;
+                    if (elapsed >= 0L && elapsed < durationMs) {
+                        count++;
+                    } else if (elapsed >= durationMs) {
+                        point.active = false;
+                    }
+                }
+            }
+            return count;
+        }
+
+        public boolean hasActivePoints(long nowMs, int speedPercent) {
             return countActive(nowMs, speedPercent) > 0;
         }
     }

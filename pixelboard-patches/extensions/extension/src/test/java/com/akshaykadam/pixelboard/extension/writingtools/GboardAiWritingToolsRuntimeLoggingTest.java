@@ -705,6 +705,19 @@ public final class GboardAiWritingToolsRuntimeLoggingTest {
         Assert.assertTrue(defaultPrefs.getBoolean("pref_key_auto_correction", false));
         Assert.assertTrue(defaultPrefs.contains("show_suggestion_strip"));
         Assert.assertTrue(defaultPrefs.getBoolean("show_suggestion_strip", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("enable_gesture_typing", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("enable_gesture_cursor_control", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("enable_gesture_delete", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("show_gesture_trail", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("pref_key_enable_gesture_typing", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("pref_key_enable_gesture_cursor_control", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("pref_key_enable_gesture_delete", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("pref_key_show_gesture_trail", false));
+
+        // Explicit user disable must be preserved if preference key already exists
+        defaultPrefs.edit().putBoolean("enable_gesture_delete", false).commit();
+        GboardAiWritingToolsRuntime.initializeDefaultPreferences(context);
+        Assert.assertFalse(defaultPrefs.getBoolean("enable_gesture_delete", true));
     }
 
     private static long warningCount(String message) {

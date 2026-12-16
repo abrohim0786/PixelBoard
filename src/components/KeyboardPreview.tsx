@@ -35,6 +35,7 @@ import {
 } from "../lib/pixelboardRuntime";
 import {
   NEO_RGB_MODE_OPTIONS,
+  SwipeTrailRingBuffer,
   TapWaveRingBuffer,
   computeSpeedMultiplier,
   drawNeoRgbFrame,
@@ -83,10 +84,27 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
   );
   const [langIndex, setLangIndex] = useState(0);
   const [lastTappedKey, setLastTappedKey] = useState<string | null>(null);
+  const [gestureBadge, setGestureBadge] = useState<string | null>(null);
 
   const keyboardSurfaceRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const tapBufferRef = useRef(new TapWaveRingBuffer());
+  const swipeBufferRef = useRef(new SwipeTrailRingBuffer());
+  const swipeTrackRef = useRef({
+    active: false,
+    pointerId: -1,
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastY: 0,
+    engaged: false,
+    strokeId: 0,
+    originKey: "OTHER" as "SPACE" | "BACKSPACE" | "OTHER",
+    lastSpaceSteps: 0,
+    backspaceDeletedWord: false,
+  });
+  const suppressNextClickRef = useRef(false);
   const phaseRef = useRef(0);
   const lastFrameMsRef = useRef(0);
   const rafIdRef = useRef<number | null>(null);
@@ -102,6 +120,8 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
     ? "#090C12"
     : customBg || theme.keyboardBg;
   const activeAccent = customAccent || theme.accent;
+  const activeAccentRef = useRef(activeAccent);
+  activeAccentRef.current = activeAccent;
   const darkKeyboard = neoOledActive ? true : isDarkColor(activeKeyboardBg);
 
   const derivedSurface = useMemo(
@@ -171,7 +191,10 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
     ctx.clearRect(0, 0, w, h);
 
     const cfg = neoConfigRef.current;
-    if (!cfg.enabled) return;
+    const hasSwipe =
+      cfg.swipeTrailEnabled &&
+      swipeBufferRef.current.countActive(nowMs, cfg.speedPercent) > 0;
+    if (!cfg.enabled && !hasSwipe) return;
 
     drawNeoRgbFrame(
       ctx,
@@ -181,7 +204,9 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
       nowMs,
       expressiveLookRef.current ? 28 : 8,
       cfg,
-      tapBufferRef.current
+      tapBufferRef.current,
+      swipeBufferRef.current,
+      activeAccentRef.current
     );
   }, []);
 
@@ -192,7 +217,13 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
     const step = (nowMs: number) => {
       rafIdRef.current = null;
       const cfg = neoConfigRef.current;
-      if (!cfg.enabled) {
+      const batteryFrozen = cfg.batterySaverPause && cfg.simulateBatterySaver;
+      const hasActiveSwipe =
+        !batteryFrozen &&
+        cfg.swipeTrailEnabled &&
+        swipeBufferRef.current.countActive(nowMs, cfg.speedPercent) > 0;
+
+      if (!cfg.enabled && !hasActiveSwipe) {
         renderCanvasOnce(nowMs);
         return;
       }
@@ -208,13 +239,13 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
 
       renderCanvasOnce(nowMs);
 
-      const batteryFrozen = cfg.batterySaverPause && cfg.simulateBatterySaver;
       const hasActiveTaps =
+        cfg.enabled &&
         !batteryFrozen &&
         cfg.tapEffect !== "off" &&
         tapBufferRef.current.countActive(nowMs, cfg.speedPercent) > 0;
 
-      if (!paused || hasActiveTaps) {
+      if (!paused || hasActiveTaps || hasActiveSwipe) {
         rafIdRef.current = requestAnimationFrame(step);
       }
     };
@@ -226,24 +257,29 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
     const now = performance.now();
     if (!settings.neoRgb.enabled) {
       tapBufferRef.current.clear();
-      if (rafIdRef.current !== null) {
-        cancelAnimationFrame(rafIdRef.current);
-        rafIdRef.current = null;
-      }
-      renderCanvasOnce(now);
-      return;
+    }
+    if (!settings.neoRgb.swipeTrailEnabled) {
+      swipeBufferRef.current.clear();
     }
 
     renderCanvasOnce(now);
     const batteryFrozen =
       settings.neoRgb.batterySaverPause && settings.neoRgb.simulateBatterySaver;
     const hasActiveTaps =
+      settings.neoRgb.enabled &&
       !batteryFrozen &&
       settings.neoRgb.tapEffect !== "off" &&
       tapBufferRef.current.countActive(now, settings.neoRgb.speedPercent) > 0;
+    const hasActiveSwipe =
+      settings.neoRgb.swipeTrailEnabled &&
+      !batteryFrozen &&
+      swipeBufferRef.current.countActive(now, settings.neoRgb.speedPercent) > 0;
 
-    if (!shouldPauseLoop(settings.neoRgb) || hasActiveTaps) {
+    if (!shouldPauseLoop(settings.neoRgb) || hasActiveTaps || hasActiveSwipe) {
       scheduleAnimation();
+    } else if (rafIdRef.current !== null) {
+      cancelAnimationFrame(rafIdRef.current);
+      rafIdRef.current = null;
     }
 
     return () => {
@@ -299,7 +335,140 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
     setText(previous);
   };
 
+  const showGestureBadge = (label: string) => {
+    setGestureBadge(label);
+    setTimeout(() => setGestureBadge((prev) => (prev === label ? null : prev)), 950);
+  };
+
+  const handleSurfacePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    const container = keyboardSurfaceRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const targetBtn = (e.target as HTMLElement | null)?.closest("[data-key]") as HTMLElement | null;
+    const keyAttr = targetBtn?.dataset.key;
+    const originKey: "SPACE" | "BACKSPACE" | "OTHER" =
+      keyAttr === "SPACE" ? "SPACE" : keyAttr === "BACKSPACE" ? "BACKSPACE" : "OTHER";
+
+    swipeTrackRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: x,
+      startY: y,
+      lastX: x,
+      lastY: y,
+      engaged: false,
+      strokeId: swipeTrackRef.current.strokeId + 1,
+      originKey,
+      lastSpaceSteps: 0,
+      backspaceDeletedWord: false,
+    };
+    suppressNextClickRef.current = false;
+  };
+
+  const handleSurfacePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const track = swipeTrackRef.current;
+    if (!track.active || track.pointerId !== e.pointerId) return;
+    const container = keyboardSurfaceRef.current;
+    if (!container) return;
+
+    const rect = container.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const dxTotal = x - track.startX;
+    const dyTotal = y - track.startY;
+    const distSq = dxTotal * dxTotal + dyTotal * dyTotal;
+
+    if (!track.engaged && distSq >= 64) {
+      track.engaged = true;
+      suppressNextClickRef.current = true;
+      const cfg = settings.neoRgb;
+      const batteryFrozen = cfg.batterySaverPause && cfg.simulateBatterySaver;
+      if (cfg.swipeTrailEnabled && !batteryFrozen) {
+        const now = performance.now();
+        swipeBufferRef.current.push(track.startX, track.startY, now, track.strokeId);
+        swipeBufferRef.current.push(x, y, now, track.strokeId);
+        track.lastX = x;
+        track.lastY = y;
+        scheduleAnimation();
+      }
+      if (track.originKey === "OTHER") {
+        showGestureBadge("Glide trail");
+      }
+    } else if (track.engaged) {
+      const stepDx = x - track.lastX;
+      const stepDy = y - track.lastY;
+      const cfg = settings.neoRgb;
+      const batteryFrozen = cfg.batterySaverPause && cfg.simulateBatterySaver;
+      if (cfg.swipeTrailEnabled && !batteryFrozen && stepDx * stepDx + stepDy * stepDy >= 9) {
+        swipeBufferRef.current.push(x, y, performance.now(), track.strokeId);
+        track.lastX = x;
+        track.lastY = y;
+        scheduleAnimation();
+      }
+    }
+
+    if (track.engaged && track.originKey === "SPACE") {
+      const steps = Math.trunc(dxTotal / 12);
+      if (steps !== track.lastSpaceSteps) {
+        const delta = steps - track.lastSpaceSteps;
+        track.lastSpaceSteps = steps;
+        const field = textareaRef.current;
+        if (field) {
+          const cur = field.selectionStart ?? text.length;
+          const nextPos = Math.max(0, Math.min(text.length, cur + delta));
+          field.focus();
+          field.setSelectionRange(nextPos, nextPos);
+        }
+        showGestureBadge("Spacebar cursor");
+      }
+    } else if (
+      track.engaged &&
+      track.originKey === "BACKSPACE" &&
+      !track.backspaceDeletedWord &&
+      dxTotal <= -26
+    ) {
+      track.backspaceDeletedWord = true;
+      if (text.length > 0) {
+        const stripped = text.replace(/\S+\s*$/, "");
+        commitTextChange(stripped === text ? "" : stripped);
+        showGestureBadge("Deleted word");
+      }
+    }
+  };
+
+  const finishSurfacePointer = (e: React.PointerEvent<HTMLDivElement>) => {
+    const track = swipeTrackRef.current;
+    if (!track.active || track.pointerId !== e.pointerId) return;
+    if (track.engaged) {
+      const container = keyboardSurfaceRef.current;
+      const cfg = settings.neoRgb;
+      const batteryFrozen = cfg.batterySaverPause && cfg.simulateBatterySaver;
+      if (container && cfg.swipeTrailEnabled && !batteryFrozen) {
+        const rect = container.getBoundingClientRect();
+        swipeBufferRef.current.push(
+          e.clientX - rect.left,
+          e.clientY - rect.top,
+          performance.now(),
+          track.strokeId
+        );
+        scheduleAnimation();
+      }
+      setTimeout(() => {
+        suppressNextClickRef.current = false;
+      }, 0);
+    }
+    track.active = false;
+    track.engaged = false;
+  };
+
   const tapKey = (key: string, el?: HTMLElement | null) => {
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
     emitTapWave(el ?? null);
     setLastTappedKey(key);
     setTimeout(() => setLastTappedKey(null), 140);
@@ -389,17 +558,23 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
             <h2 className="text-sm font-semibold text-[#101828] dark:text-[#F3F5F8]">
               Interactive PixelBoard Preview
             </h2>
-            {neoActive && (
+            {neoActive ? (
               <span className="rounded-md bg-[#0B1726] px-2 py-0.5 font-mono text-[11px] font-semibold text-[#00E5FF] dark:bg-[#00E5FF]/15">
                 Neo RGB ·{" "}
                 {NEO_RGB_MODE_OPTIONS.find((m) => m.id === settings.neoRgb.mode)
                   ?.label ?? settings.neoRgb.mode}{" "}
                 · {formatSpeedMultiplier(settings.neoRgb.speedPercent)}
               </span>
+            ) : (
+              settings.neoRgb.swipeTrailEnabled && (
+                <span className="rounded-md bg-[#E8F0FE] px-2 py-0.5 font-mono text-[11px] font-medium text-[#1A73E8] dark:bg-[#172554] dark:text-[#8AB4F8]">
+                  Accent Swipe Trail
+                </span>
+              )
             )}
           </div>
           <p className="text-xs text-[#5F6B7A] dark:text-[#AAB3C0]">
-            Derived surface {derivedSurface} · Key contrast {contrastScore}:1
+            Derived surface {derivedSurface} · Key contrast {contrastScore}:1 · Drag keys, spacebar, or ⌫
           </p>
         </div>
 
@@ -457,7 +632,10 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
       {/* Live Compose Field */}
       <div className="rounded-xl border border-[#0F172A]/10 bg-[#F5F7FB] p-3 dark:border-white/10 dark:bg-[#0F1217]">
         <div className="mb-1.5 flex items-center justify-between text-[11px] font-medium text-[#5F6B7A] dark:text-[#AAB3C0]">
-          <span>Keyboard Test Field · Active layout: {activeLanguage}</span>
+          <span>
+            Keyboard Test Field · Active layout: {activeLanguage}
+            {gestureBadge ? ` · ${gestureBadge}` : ""}
+          </span>
           <button
             type="button"
             onClick={() => commitTextChange("")}
@@ -468,10 +646,11 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
           </button>
         </div>
         <textarea
+          ref={textareaRef}
           rows={3}
           value={text}
           onChange={(e) => commitTextChange(e.target.value)}
-          placeholder="Tap keys below, test Rambler dictation, or rewrite with AI Writing Tools..."
+          placeholder="Tap or swipe keys below, drag Spacebar for cursor, or swipe left on ⌫ to delete a word..."
           className="w-full resize-none bg-transparent text-sm text-[#101828] focus:outline-none dark:text-[#F3F5F8]"
           style={{
             fontFamily: settings.googleSansEnabled
@@ -484,6 +663,11 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
       {/* PixelBoard Keyboard Surface */}
       <div
         ref={keyboardSurfaceRef}
+        data-testid="keyboard-surface"
+        onPointerDown={handleSurfacePointerDown}
+        onPointerMove={handleSurfacePointerMove}
+        onPointerUp={finishSurfacePointer}
+        onPointerCancel={finishSurfacePointer}
         className="relative overflow-hidden border border-black/10 p-3 transition-all duration-200 dark:border-white/10"
         style={{
           backgroundColor: activeKeyboardBg,
@@ -500,6 +684,7 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
           ref={canvasRef}
           data-testid="neo-rgb-canvas"
           data-neo-rgb={settings.neoRgb.enabled ? "on" : "off"}
+          data-neo-swipe-trail={settings.neoRgb.swipeTrailEnabled ? "on" : "off"}
           data-neo-rgb-mode={settings.neoRgb.mode}
           data-neo-rgb-speed={settings.neoRgb.speedPercent}
           className="pointer-events-none absolute inset-0 z-20 h-full w-full"
@@ -855,6 +1040,7 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
                   <button
                     key={key}
                     type="button"
+                    data-key={key}
                     onClick={(e) => tapKey(key, e.currentTarget)}
                     style={{
                       backgroundColor: isSpecial
@@ -928,6 +1114,7 @@ export const KeyboardPreview: React.FC<KeyboardPreviewProps> = ({
             </button>
             <button
               type="button"
+              data-key="SPACE"
               onClick={(e) => tapKey("SPACE", e.currentTarget)}
               style={{
                 backgroundColor: keyFillColor,

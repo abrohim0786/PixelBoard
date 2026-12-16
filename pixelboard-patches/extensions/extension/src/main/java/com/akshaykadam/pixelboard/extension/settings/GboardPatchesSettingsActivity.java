@@ -56,6 +56,7 @@ import android.text.TextUtils;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -3749,7 +3750,16 @@ public final class GboardPatchesSettingsActivity extends Activity
         row.addView(titleView);
         row.addView(summaryView);
 
-        FrameLayout stage = new FrameLayout(this);
+        final NeoRgbOverlayView overlay = new NeoRgbOverlayView(this);
+        overlay.setForcePreviewActive(true);
+
+        FrameLayout stage = new FrameLayout(this) {
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent ev) {
+                overlay.onSwipeTouchEvent(ev, 0f, 0f);
+                return super.dispatchTouchEvent(ev);
+            }
+        };
         stage.setBackground(buildCardDrawable(0xFF0A0D14, palette.surfaceStroke, dp(20)));
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             stage.setClipToOutline(true);
@@ -3767,8 +3777,6 @@ public final class GboardPatchesSettingsActivity extends Activity
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        final NeoRgbOverlayView overlay = new NeoRgbOverlayView(this);
-        overlay.setForcePreviewActive(true);
         GboardNeoRgbRuntime.registerOverlay(stage, overlay);
 
         String[][] previewRows = {

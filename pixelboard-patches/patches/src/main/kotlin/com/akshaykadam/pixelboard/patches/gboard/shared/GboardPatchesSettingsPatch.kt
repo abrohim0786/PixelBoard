@@ -174,6 +174,7 @@ private fun applyPatchesSettingsPatch(includeUpdater: Boolean) = with(context) {
     applyEmojiSuggestionXmlOverride(settingsStringValues)
     applyClipboardXmlOverride(settingsStringValues)
     applyLauncherIconXmlOverride(settingsStringValues)
+    applyGestureDefaultsXmlOverride(settingsStringValues)
     applyPixelboardStringsOverride(includeUpdater)
 }
 
@@ -533,6 +534,40 @@ internal fun applyLauncherIconDefaultValue(
         val element = switches.item(i) as? Element ?: continue
         if (resolveGboardSettingsKey(element.androidAttribute("key"), stringValues) == "show_launcher_icon") {
             element.setAndroidAttribute("defaultValue", "true")
+        }
+    }
+}
+
+private val GESTURE_DEFAULT_ON_KEYS = setOf(
+    "enable_gesture_typing",
+    "enable_gesture_cursor_control",
+    "enable_gesture_delete",
+    "show_gesture_trail",
+    "pref_key_enable_gesture_typing",
+    "pref_key_enable_gesture_cursor_control",
+    "pref_key_enable_gesture_delete",
+    "pref_key_show_gesture_trail",
+)
+
+context(context: ResourcePatchContext)
+internal fun applyGestureDefaultsXmlOverride(stringValues: Map<String, String>) = with(context) {
+    val targetXmlPaths = listOf(
+        "res/xml/setting_gesture_typing.xml",
+        "res/xml/setting_text_correction.xml",
+    )
+    for (xmlPath in targetXmlPaths) {
+        try {
+            document(xmlPath).use { doc ->
+                val switches = doc.getElementsByTagName("SwitchPreferenceCompat")
+                for (i in 0 until switches.length) {
+                    val element = switches.item(i) as? Element ?: continue
+                    val key = resolveGboardSettingsKey(element.androidAttribute("key"), stringValues)
+                    if (key in GESTURE_DEFAULT_ON_KEYS) {
+                        element.setAndroidAttribute("defaultValue", "true")
+                    }
+                }
+            }
+        } catch (_: Throwable) {
         }
     }
 }

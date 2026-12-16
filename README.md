@@ -53,9 +53,10 @@ Enjoy a fresh Material 3 Expressive design, rounded keys, Google Sans Flex typog
 - **Modern Spell Checker & Grammar Chips**: Interactive clickable suggestion chips, grammar checks, and native red squiggly underlines on misspelled words across all apps.
 - **Scan Text (Camera OCR)**: Direct camera viewfinder tool in the toolbar to capture and extract text directly at your cursor from real-world documents.
 - **Material 3 Expressive Styling**: Pill-shaped rounded keycaps (Belka UI), clean rounded top corners, sunburst toolbar buttons, floating voice toolbar styling, and clipboard surfaces automatically matched to your active keyboard theme with smooth key press bounce and no exposed top margin bands, paired with Google Sans Flex typography.
-- **Native Custom Themes UI (`Theme > Custom themes`)**: Import Rboard `.pack`/`.zip` custom themes directly from Gboard's native Theme screen using the Android Files picker, preview them natively, switch key shapes (`Rounded` / `Default`) with full rounded keycap support, and delete imported themes in-place.
+- **Native Custom Themes UI (`Theme > Custom themes`)**: Import custom `.pack` / `.zip` theme packs directly from PixelBoard's native Theme screen using the Android Files picker, preview them natively, switch key shapes (`Rounded` / `Default`) with full rounded keycap support, and delete imported themes in-place.
 - **Proactive Suggestion Strip Undo**: 1-tap Undo button right in the suggestion strip to instantly reverse unwanted autocorrections or accidental text deletions.
-- **Neo RGB LED Keyboard Theme**: Hardware-accelerated 60 FPS RGB lighting with **6 Ambient Modes** (`Neo Wave`, `Tap Wave`, `Breathing`, `Diagonal Spectrum`, `Edge Neon Glow`, `Static Neo`), **5 Reactive Key Press / Tap Animations** (`Radial Wave`, `Neon Burst`, `Row-Col Cross`, `Wave + Burst`, `Off`), **6 Neo Color Palettes** (`Neo Rainbow`, `Cyber Neo`, `Hyper Plasma`, `Emerald Matrix`, `Solar Flare`, `Single Neon`), custom Speed (`0.25x`–`3.0x`), Brightness (`20%`–`100%`), and Tap Wave Spread (`30%`–`100%`) sliders, **Neo OLED Dark Backing**, and **Auto-Pause on Battery Saver**.
+- **Neo RGB LED Keyboard Theme & Swipe Trails**: Hardware-accelerated 60 FPS RGB lighting with **6 Ambient Modes** (`Neo Wave`, `Tap Wave`, `Breathing`, `Diagonal Spectrum`, `Edge Neon Glow`, `Static Neo`), **5 Reactive Key Press / Tap Animations** (`Radial Wave`, `Neon Burst`, `Row-Col Cross`, `Wave + Burst`, `Off`), **Neo & Accent Swipe Trails** (neon glide ribbons under Neo RGB and matching accent ribbons on standard themes), **6 Neo Color Palettes** (`Neo Rainbow`, `Cyber Neo`, `Hyper Plasma`, `Emerald Matrix`, `Solar Flare`, `Single Neon`), custom Speed (`0.25x`–`3.0x`), Brightness (`20%`–`100%`), and Tap Wave Spread (`30%`–`100%`) sliders, **Neo OLED Dark Backing**, and **Auto-Pause on Battery Saver**.
+- **Gboard-Native Gestures & Automatic Emoji Suggestions**: Enabled out-of-the-box with glide/swipe typing + visible trail, horizontal **spacebar drag cursor control**, **swipe left from Backspace to delete words**, and **automatic contextual emoji suggestions** in the suggestion strip.
 - **Side-by-Side Coexistence & Phenotype Baseline**: Installs as an independent package (`com.akshaykadam.pixelboard`) alongside stock Gboard with restored Phenotype baseline flags even when GMS sync is unavailable.
 
 > [!NOTE]
@@ -135,6 +136,7 @@ PixelBoard includes a touch-safe, zero-allocation **Neo RGB LED** rendering engi
 - **5 Reactive Key Press / Tap Animations**: `Radial Wave`, `Neon Burst`, `Row-Col Cross`, `Wave + Burst`, `Off` (hardware-accelerated 60 FPS with a multi-touch ring buffer and zero touch-dispatch interference)
 - **6 Neo Color Palettes**: `Neo Rainbow`, `Cyber Neo`, `Hyper Plasma`, `Emerald Matrix`, `Solar Flare`, `Single Neon` (with 6 selectable neon accent presets)
 - **Custom Sliders & Controls**:
+  - **Neo & Accent Swipe Trail** (smooth tapered neon swipe ribbons synced to Animation Speed; falls back cleanly to a matching accent ribbon on standard PixelBoard themes)
   - **Animation Speed** (`0.25x`–`3.0x`)
   - **LED Glow Brightness** (`20%`–`100%`)
   - **Tap Wave Spread** (`30%`–`100%`)
@@ -143,7 +145,18 @@ PixelBoard includes a touch-safe, zero-allocation **Neo RGB LED** rendering engi
   - **Auto-Pause on Battery Saver** to freeze continuous animation when power saving is active
 
 ### Where to Configure
-Open **PixelBoard Settings → ★ Advanced settings → Neo RGB LED Theme** — every mode, palette, and slider change applies live with no restart required.
+Open **PixelBoard Settings → ★ Advanced settings → Neo RGB LED Theme** — every mode, palette, swipe trail toggle, and slider change applies live with no restart required.
+
+---
+
+## Features & Gestures
+
+PixelBoard enables core Gboard productivity gestures and expressive visual feedback by default while keeping stock settings controls user-overridable:
+
+- **Glide / Swipe Typing & Neo / Accent Swipe Trails**: Draw smoothly across keys to glide-type with a zero-allocation, quadratic-bezier swipe ribbon rendered at 60 FPS. When **Neo RGB LED Theme** is active, the trail cycles with your chosen Neo palette and Animation Speed; on standard themes, it automatically adapts to your keyboard's accent color (`0%` idle CPU overhead).
+- **Spacebar Cursor Control**: Slide your finger left or right across the spacebar to scrub the text cursor smoothly character by character.
+- **Backspace Swipe Delete**: Swipe left from the Backspace key to highlight and delete whole words cleanly in a single gesture.
+- **Automatic Emoji Suggestions**: Contextual emoji suggestions appear automatically in the suggestion strip as you type (`Settings → Emoji, stickers & GIFs → Emoji suggestions`), paired with restored frequent-emoji sorting and full-opacity previews.
 
 ---
 

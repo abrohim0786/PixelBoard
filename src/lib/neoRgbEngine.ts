@@ -33,6 +33,7 @@ export interface NeoRgbConfig {
   oledBacking: boolean;
   batterySaverPause: boolean;
   simulateBatterySaver: boolean;
+  swipeTrailEnabled: boolean;
 }
 
 export const DEFAULT_NEO_RGB_CONFIG: NeoRgbConfig = {
@@ -47,6 +48,7 @@ export const DEFAULT_NEO_RGB_CONFIG: NeoRgbConfig = {
   oledBacking: true,
   batterySaverPause: true,
   simulateBatterySaver: false,
+  swipeTrailEnabled: true,
 };
 
 export const NEO_RGB_MODE_OPTIONS: Array<{
@@ -157,6 +159,11 @@ export function formatSpeedMultiplier(speedPercent: number): string {
 export function computeTapDurationMs(speedPercent: number): number {
   const mult = computeSpeedMultiplier(speedPercent);
   return Math.max(200, Math.min(1800, Math.round(640 / Math.max(0.25, mult))));
+}
+
+export function computeSwipeTrailDurationMs(speedPercent: number): number {
+  const mult = computeSpeedMultiplier(speedPercent);
+  return Math.max(180, Math.min(1300, Math.round(480 / Math.max(0.25, mult))));
 }
 
 function parseHexRgb(hex: string): [number, number, number] {
@@ -272,11 +279,72 @@ export class TapWaveRingBuffer {
     let count = 0;
     for (const ev of this.events) {
       if (!ev.active) continue;
-      const elapsed = nowMs - ev.startMs;
-      if (elapsed >= 0 && elapsed < duration) {
+      const elapsed = Math.max(0, nowMs - ev.startMs);
+      if (elapsed < duration) {
         count++;
-      } else if (elapsed >= duration) {
+      } else {
         ev.active = false;
+      }
+    }
+    return count;
+  }
+}
+
+export interface NeoSwipePoint {
+  active: boolean;
+  x: number;
+  y: number;
+  timeMs: number;
+  strokeId: number;
+}
+
+export const MAX_NEO_SWIPE_POINTS = 56;
+
+export class SwipeTrailRingBuffer {
+  readonly points: NeoSwipePoint[] = Array.from(
+    { length: MAX_NEO_SWIPE_POINTS },
+    () => ({
+      active: false,
+      x: 0,
+      y: 0,
+      timeMs: 0,
+      strokeId: 0,
+    })
+  );
+
+  private cursor = 0;
+
+  getCursor(): number {
+    return this.cursor;
+  }
+
+  push(x: number, y: number, timeMs: number, strokeId: number): void {
+    const slot = this.points[this.cursor];
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.timeMs = timeMs;
+    slot.strokeId = strokeId;
+    this.cursor = (this.cursor + 1) % MAX_NEO_SWIPE_POINTS;
+  }
+
+  clear(): void {
+    for (const pt of this.points) {
+      pt.active = false;
+    }
+    this.cursor = 0;
+  }
+
+  countActive(nowMs: number, speedPercent: number): number {
+    const duration = computeSwipeTrailDurationMs(speedPercent);
+    let count = 0;
+    for (const pt of this.points) {
+      if (!pt.active) continue;
+      const elapsed = Math.max(0, nowMs - pt.timeMs);
+      if (elapsed < duration) {
+        count++;
+      } else {
+        pt.active = false;
       }
     }
     return count;
@@ -298,9 +366,16 @@ export function drawNeoRgbFrame(
   nowMs: number,
   topCornerRadiusPx: number,
   config: NeoRgbConfig,
-  tapBuffer: TapWaveRingBuffer
+  tapBuffer: TapWaveRingBuffer,
+  swipeBuffer?: SwipeTrailRingBuffer,
+  fallbackAccentHex = "#00E5FF"
 ): void {
-  if (!config.enabled || w <= 0 || h <= 0) return;
+  const hasActiveSwipe = Boolean(
+    config.swipeTrailEnabled &&
+      swipeBuffer &&
+      swipeBuffer.countActive(nowMs, config.speedPercent) > 0
+  );
+  if ((!config.enabled && !hasActiveSwipe) || w <= 0 || h <= 0) return;
 
   const stops = getPaletteStops(config.palette, config.singleColor);
   const brightness = clampBrightnessPercent(config.brightnessPercent) / 100;
@@ -322,7 +397,7 @@ export function drawNeoRgbFrame(
   ctx.closePath();
   ctx.clip();
 
-  if (config.oledBacking) {
+  if (config.enabled && config.oledBacking) {
     const oledAlpha = 0.22 * (0.55 + 0.45 * brightness);
     ctx.fillStyle = `rgba(5, 7, 11, ${oledAlpha.toFixed(3)})`;
     ctx.fillRect(0, 0, w, h);
@@ -344,165 +419,250 @@ export function drawNeoRgbFrame(
     return grad;
   };
 
-  // Ambient Layer
-  if (config.mode === "neo_wave") {
-    ctx.fillStyle = buildRepeatingGradient(0, 0, w, 0, phase, 0.16 * brightness);
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = buildRepeatingGradient(0, 0, w, h, phase, 0.68 * brightness);
-    ctx.lineWidth = 3.2;
-    ctx.stroke();
-  } else if (config.mode === "diagonal_spectrum") {
-    ctx.fillStyle = buildRepeatingGradient(0, 0, w, h, phase, 0.21 * brightness);
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = buildRepeatingGradient(0, 0, w, h, phase + 0.25, 0.62 * brightness);
-    ctx.lineWidth = 2.8;
-    ctx.stroke();
-  } else if (config.mode === "breathing") {
-    const breath = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
-    const col = interpolatePaletteColor(stops, phase);
-    ctx.fillStyle = hexWithAlpha(col, (0.06 + 0.17 * breath) * brightness);
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = hexWithAlpha(col, (0.35 + 0.52 * breath) * brightness);
-    ctx.lineWidth = 2.2 + 1.8 * breath;
-    ctx.stroke();
-  } else if (config.mode === "edge_neon_glow") {
-    ctx.strokeStyle = buildRepeatingGradient(0, 0, w, h, phase, 0.28 * brightness);
-    ctx.lineWidth = 8;
-    ctx.stroke();
-    ctx.strokeStyle = buildRepeatingGradient(0, 0, w, h, phase + 0.12, 0.85 * brightness);
-    ctx.lineWidth = 2.8;
-    ctx.stroke();
-  } else if (config.mode === "tap_wave") {
-    ctx.strokeStyle = hexWithAlpha(stops[0], 0.28 * brightness);
-    ctx.lineWidth = 2;
-    ctx.stroke();
-  } else {
-    // static_neo
-    ctx.fillStyle = buildRepeatingGradient(0, 0, w, 0, 0, 0.13 * brightness);
-    ctx.fillRect(0, 0, w, h);
-    ctx.strokeStyle = buildRepeatingGradient(0, 0, w, 0, 0, 0.72 * brightness);
-    ctx.lineWidth = 3;
-    ctx.stroke();
-  }
+  if (config.enabled) {
+    // Ambient Layer
+    if (config.mode === "neo_wave") {
+      ctx.fillStyle = buildRepeatingGradient(0, 0, w, 0, phase, 0.16 * brightness);
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = buildRepeatingGradient(0, 0, w, h, phase, 0.68 * brightness);
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+    } else if (config.mode === "diagonal_spectrum") {
+      ctx.fillStyle = buildRepeatingGradient(0, 0, w, h, phase, 0.21 * brightness);
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = buildRepeatingGradient(0, 0, w, h, phase + 0.25, 0.62 * brightness);
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+    } else if (config.mode === "breathing") {
+      const breath = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
+      const col = interpolatePaletteColor(stops, phase);
+      ctx.fillStyle = hexWithAlpha(col, (0.06 + 0.17 * breath) * brightness);
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = hexWithAlpha(col, (0.35 + 0.52 * breath) * brightness);
+      ctx.lineWidth = 2.2 + 1.8 * breath;
+      ctx.stroke();
+    } else if (config.mode === "edge_neon_glow") {
+      ctx.strokeStyle = buildRepeatingGradient(0, 0, w, h, phase, 0.28 * brightness);
+      ctx.lineWidth = 8;
+      ctx.stroke();
+      ctx.strokeStyle = buildRepeatingGradient(0, 0, w, h, phase + 0.12, 0.85 * brightness);
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+    } else if (config.mode === "tap_wave") {
+      ctx.strokeStyle = hexWithAlpha(stops[0], 0.28 * brightness);
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    } else {
+      // static_neo
+      ctx.fillStyle = buildRepeatingGradient(0, 0, w, 0, 0, 0.13 * brightness);
+      ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = buildRepeatingGradient(0, 0, w, 0, 0, 0.72 * brightness);
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
 
-  // Reactive Tap Animations
-  if (config.tapEffect !== "off") {
-    const durationMs = computeTapDurationMs(config.speedPercent);
-    const maxRadius = Math.hypot(w, h) * 0.42 * spreadRatio;
+    // Reactive Tap Animations
+    if (config.tapEffect !== "off") {
+      const durationMs = computeTapDurationMs(config.speedPercent);
+      const maxRadius = Math.hypot(w, h) * 0.42 * spreadRatio;
 
-    for (let i = 0; i < tapBuffer.events.length; i++) {
-      const tap = tapBuffer.events[i];
-      if (!tap.active) continue;
-      const elapsed = nowMs - tap.startMs;
-      if (elapsed < 0 || elapsed >= durationMs) {
-        tap.active = false;
-        continue;
-      }
-      const progress = elapsed / durationMs;
-      const easeOut = 1 - (1 - progress) * (1 - progress);
-      const fade = (1 - progress) * (1 - progress);
-      const color = interpolatePaletteColor(
-        stops,
-        (phase + i * 0.17 + progress * 0.25 * speedMult) % 1
-      );
+      for (let i = 0; i < tapBuffer.events.length; i++) {
+        const tap = tapBuffer.events[i];
+        if (!tap.active) continue;
+        const elapsed = nowMs - tap.startMs;
+        if (elapsed < 0 || elapsed >= durationMs) {
+          tap.active = false;
+          continue;
+        }
+        const progress = elapsed / durationMs;
+        const easeOut = 1 - (1 - progress) * (1 - progress);
+        const fade = (1 - progress) * (1 - progress);
+        const color = interpolatePaletteColor(
+          stops,
+          (phase + i * 0.17 + progress * 0.25 * speedMult) % 1
+        );
 
-      const doBurst =
-        config.tapEffect === "neon_burst" ||
-        config.tapEffect === "wave_and_burst";
-      const doWave =
-        config.tapEffect === "radial_wave" ||
-        config.tapEffect === "wave_and_burst";
-      const doCross = config.tapEffect === "row_col_cross";
+        const doBurst =
+          config.tapEffect === "neon_burst" ||
+          config.tapEffect === "wave_and_burst";
+        const doWave =
+          config.tapEffect === "radial_wave" ||
+          config.tapEffect === "wave_and_burst";
+        const doCross = config.tapEffect === "row_col_cross";
 
-      if (doBurst) {
-        const hw = Math.max(14, tap.width * 0.56);
-        const hh = Math.max(14, tap.height * 0.56);
-        const x = tap.cx - hw;
-        const y = tap.cy - hh;
-        const r = 10;
-        ctx.beginPath();
-        ctx.roundRect(x, y, hw * 2, hh * 2, r);
-        ctx.fillStyle = hexWithAlpha(color, 0.52 * fade * brightness);
-        ctx.fill();
-        ctx.strokeStyle = hexWithAlpha(color, 0.9 * fade * brightness);
-        ctx.lineWidth = 2.4;
-        ctx.stroke();
-      }
-
-      if (doWave) {
-        const startR = Math.max(10, Math.min(tap.width, tap.height) * 0.35);
-        const radius = startR + maxRadius * easeOut;
-
-        ctx.beginPath();
-        ctx.arc(tap.cx, tap.cy, radius * 0.78, 0, Math.PI * 2);
-        ctx.fillStyle = hexWithAlpha(color, 0.15 * fade * brightness);
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(tap.cx, tap.cy, radius, 0, Math.PI * 2);
-        ctx.strokeStyle = hexWithAlpha(color, 0.24 * fade * brightness);
-        ctx.lineWidth = 10 * (1 - progress * 0.5);
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.arc(tap.cx, tap.cy, radius, 0, Math.PI * 2);
-        ctx.strokeStyle = hexWithAlpha(color, 0.85 * fade * brightness);
-        ctx.lineWidth = 2.5;
-        ctx.stroke();
-
-        if (progress > 0.14) {
-          const innerP = (progress - 0.14) / 0.86;
-          const innerR = startR + maxRadius * 0.58 * innerP;
+        if (doBurst) {
+          const hw = Math.max(14, tap.width * 0.56);
+          const hh = Math.max(14, tap.height * 0.56);
+          const x = tap.cx - hw;
+          const y = tap.cy - hh;
+          const r = 10;
           ctx.beginPath();
-          ctx.arc(tap.cx, tap.cy, innerR, 0, Math.PI * 2);
-          ctx.strokeStyle = hexWithAlpha(color, 0.5 * (1 - innerP) * brightness);
-          ctx.lineWidth = 1.6;
+          ctx.roundRect(x, y, hw * 2, hh * 2, r);
+          ctx.fillStyle = hexWithAlpha(color, 0.52 * fade * brightness);
+          ctx.fill();
+          ctx.strokeStyle = hexWithAlpha(color, 0.9 * fade * brightness);
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+        }
+
+        if (doWave) {
+          const startR = Math.max(10, Math.min(tap.width, tap.height) * 0.35);
+          const radius = startR + maxRadius * easeOut;
+
+          ctx.beginPath();
+          ctx.arc(tap.cx, tap.cy, radius * 0.78, 0, Math.PI * 2);
+          ctx.fillStyle = hexWithAlpha(color, 0.15 * fade * brightness);
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(tap.cx, tap.cy, radius, 0, Math.PI * 2);
+          ctx.strokeStyle = hexWithAlpha(color, 0.24 * fade * brightness);
+          ctx.lineWidth = 10 * (1 - progress * 0.5);
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.arc(tap.cx, tap.cy, radius, 0, Math.PI * 2);
+          ctx.strokeStyle = hexWithAlpha(color, 0.85 * fade * brightness);
+          ctx.lineWidth = 2.5;
+          ctx.stroke();
+
+          if (progress > 0.14) {
+            const innerP = (progress - 0.14) / 0.86;
+            const innerR = startR + maxRadius * 0.58 * innerP;
+            ctx.beginPath();
+            ctx.arc(tap.cx, tap.cy, innerR, 0, Math.PI * 2);
+            ctx.strokeStyle = hexWithAlpha(color, 0.5 * (1 - innerP) * brightness);
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+          }
+        }
+
+        if (doCross) {
+          const rowHalf = Math.max(10, tap.height * 0.44);
+          const colHalf = Math.max(10, tap.width * 0.44);
+          const hExt = w * (0.25 + 0.85 * easeOut) * spreadRatio;
+          const vExt = h * (0.25 + 0.85 * easeOut) * spreadRatio;
+
+          ctx.fillStyle = hexWithAlpha(color, 0.46 * fade * brightness);
+          ctx.beginPath();
+          ctx.roundRect(tap.cx - hExt, tap.cy - rowHalf, hExt * 2, rowHalf * 2, 6);
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.roundRect(tap.cx - colHalf, tap.cy - vExt, colHalf * 2, vExt * 2, 6);
+          ctx.fill();
+
+          ctx.beginPath();
+          ctx.arc(
+            tap.cx,
+            tap.cy,
+            Math.max(14, tap.height * 0.55) + 18 * easeOut,
+            0,
+            Math.PI * 2
+          );
+          ctx.strokeStyle = hexWithAlpha(color, 0.84 * fade * brightness);
+          ctx.lineWidth = 2.2;
           ctx.stroke();
         }
       }
-
-      if (doCross) {
-        const rowHalf = Math.max(10, tap.height * 0.44);
-        const colHalf = Math.max(10, tap.width * 0.44);
-        const hExt = w * (0.25 + 0.85 * easeOut) * spreadRatio;
-        const vExt = h * (0.25 + 0.85 * easeOut) * spreadRatio;
-
-        ctx.fillStyle = hexWithAlpha(color, 0.46 * fade * brightness);
-        ctx.beginPath();
-        ctx.roundRect(tap.cx - hExt, tap.cy - rowHalf, hExt * 2, rowHalf * 2, 6);
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.roundRect(tap.cx - colHalf, tap.cy - vExt, colHalf * 2, vExt * 2, 6);
-        ctx.fill();
-
-        ctx.beginPath();
-        ctx.arc(
-          tap.cx,
-          tap.cy,
-          Math.max(14, tap.height * 0.55) + 18 * easeOut,
-          0,
-          Math.PI * 2
-        );
-        ctx.strokeStyle = hexWithAlpha(color, 0.84 * fade * brightness);
-        ctx.lineWidth = 2.2;
-        ctx.stroke();
-      }
     }
+
+    // Synchronized 2.5px Top Rounded Contour LED Bar
+    const contourOffset =
+      config.mode === "static_neo" || config.mode === "tap_wave" ? 0 : phase;
+    ctx.beginPath();
+    ctx.moveTo(1.5, topR);
+    ctx.quadraticCurveTo(1.5, 1.5, topR, 1.5);
+    ctx.lineTo(w - topR, 1.5);
+    ctx.quadraticCurveTo(w - 1.5, 1.5, w - 1.5, topR);
+    ctx.strokeStyle = buildRepeatingGradient(0, 0, w, 0, contourOffset, 0.88 * brightness);
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = "round";
+    ctx.stroke();
   }
 
-  // Synchronized 2.5px Top Rounded Contour LED Bar
-  const contourOffset =
-    config.mode === "static_neo" || config.mode === "tap_wave" ? 0 : phase;
-  ctx.beginPath();
-  ctx.moveTo(1.5, topR);
-  ctx.quadraticCurveTo(1.5, 1.5, topR, 1.5);
-  ctx.lineTo(w - topR, 1.5);
-  ctx.quadraticCurveTo(w - 1.5, 1.5, w - 1.5, topR);
-  ctx.strokeStyle = buildRepeatingGradient(0, 0, w, 0, contourOffset, 0.88 * brightness);
-  ctx.lineWidth = 2.6;
-  ctx.lineCap = "round";
-  ctx.stroke();
+  // Smooth Neo RGB / Accent Swipe Trail Ribbon
+  if (hasActiveSwipe && swipeBuffer) {
+    const swipeDurationMs = computeSwipeTrailDurationMs(config.speedPercent);
+    const effectiveBrightness = config.enabled ? brightness : 0.85;
+    const cap = swipeBuffer.points.length;
+    const cursor = swipeBuffer.getCursor();
+
+    let prevPrev: NeoSwipePoint | null = null;
+    let prev: NeoSwipePoint | null = null;
+    let lastX = 0;
+    let lastY = 0;
+    let headColor = config.enabled ? stops[0] : fallbackAccentHex;
+    let headLife = 0;
+    let hasHead = false;
+
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    for (let step = 0; step < cap; step++) {
+      const curr = swipeBuffer.points[(cursor + step) % cap];
+      if (!curr.active) continue;
+      const elapsed = Math.max(0, nowMs - curr.timeMs);
+      if (elapsed >= swipeDurationMs) {
+        curr.active = false;
+        continue;
+      }
+      if (!prev || prev.strokeId !== curr.strokeId) {
+        prevPrev = null;
+        prev = curr;
+        continue;
+      }
+
+      const life = 1 - elapsed / swipeDurationMs;
+      const fade = life * life;
+      const taper = 0.22 + 0.78 * life;
+      const color = config.enabled
+        ? interpolatePaletteColor(stops, (phase + (step / cap) * 0.65) % 1)
+        : fallbackAccentHex;
+      const coreColor = blendHexColors(color, "#FFFFFF", 0.45 * life);
+
+      ctx.beginPath();
+      if (prevPrev && prevPrev.strokeId === curr.strokeId) {
+        const mid1X = (prevPrev.x + prev.x) * 0.5;
+        const mid1Y = (prevPrev.y + prev.y) * 0.5;
+        const mid2X = (prev.x + curr.x) * 0.5;
+        const mid2Y = (prev.y + curr.y) * 0.5;
+        ctx.moveTo(mid1X, mid1Y);
+        ctx.quadraticCurveTo(prev.x, prev.y, mid2X, mid2Y);
+      } else {
+        ctx.moveTo(prev.x, prev.y);
+        ctx.lineTo(curr.x, curr.y);
+      }
+
+      ctx.strokeStyle = hexWithAlpha(color, 0.17 * fade * effectiveBrightness);
+      ctx.lineWidth = 14 * taper;
+      ctx.stroke();
+
+      ctx.strokeStyle = hexWithAlpha(color, 0.53 * fade * effectiveBrightness);
+      ctx.lineWidth = 7 * taper;
+      ctx.stroke();
+
+      ctx.strokeStyle = hexWithAlpha(coreColor, 0.92 * fade * effectiveBrightness);
+      ctx.lineWidth = 3 * taper;
+      ctx.stroke();
+
+      lastX = curr.x;
+      lastY = curr.y;
+      headColor = coreColor;
+      headLife = fade;
+      hasHead = true;
+
+      prevPrev = prev;
+      prev = curr;
+    }
+
+    if (hasHead && headLife > 0.1) {
+      ctx.beginPath();
+      ctx.arc(lastX, lastY, 4.2 * (0.5 + 0.5 * headLife), 0, Math.PI * 2);
+      ctx.fillStyle = hexWithAlpha(headColor, 0.75 * headLife * effectiveBrightness);
+      ctx.fill();
+    }
+  }
 
   ctx.restore();
 }

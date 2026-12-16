@@ -16,6 +16,7 @@ import com.akshaykadam.pixelboard.patches.shared.bytecodePatch
 import com.android.tools.smali.dexlib2.AccessFlags
 
 private const val SOFT_KEY_VIEW = "Lcom/google/android/libraries/inputmethod/widgets/SoftKeyView;"
+private const val SOFT_KEYBOARD_VIEW = "Lcom/google/android/libraries/inputmethod/widgets/SoftKeyboardView;"
 private const val BASIC_POPUP_VIEW = "Lcom/google/android/libraries/inputmethod/popup/BasicPopupView;"
 
 private const val COMPANION_WIDGET_VIEW =
@@ -69,6 +70,7 @@ internal val gboardExpressiveLookPatch = bytecodePatch(
         hookCompanionWidgetLayout()
         hookSoftKeyViewPressed()
         hookBasicPopupViewShow()
+        hookSoftKeyboardViewTouch()
     }
 }
 
@@ -133,4 +135,36 @@ private fun BytecodePatchContext.hookBasicPopupViewShow() {
         return
     }
     showMethod.addInstructions(0, RuntimeCallEmitter.invoke(call, "p0"))
+}
+
+private fun BytecodePatchContext.hookSoftKeyboardViewTouch() {
+    val keyboardViewClass = mutableClassDefByOrNull(SOFT_KEYBOARD_VIEW) ?: return
+    val call = RuntimeCallId.EXPRESSIVE_LOOK_RUNTIME_ON_KEYBOARD_TOUCH_EVENT
+    val abiRef = RuntimeAbiCatalog.abi(call).reference
+    val existing = keyboardViewClass.methods.firstOrNull {
+        it.name == "dispatchTouchEvent" &&
+            it.parameterTypes == listOf("Landroid/view/MotionEvent;") &&
+            it.returnType == "Z"
+    }
+    if (existing != null) {
+        val implementation = existing.implementation ?: return
+        if (implementation.instructions.none { it.isMethodReference(abiRef) }) {
+            existing.addInstructions(0, RuntimeCallEmitter.invoke(call, "p0 .. p1"))
+        }
+        return
+    }
+    val superclass = keyboardViewClass.superclass ?: "Landroid/widget/FrameLayout;"
+    keyboardViewClass.addHelperMethodIfMissing(
+        name = "dispatchTouchEvent",
+        parameterTypes = listOf("Landroid/view/MotionEvent;"),
+        returnType = "Z",
+        accessFlags = AccessFlags.PUBLIC.value,
+        registerCount = 3,
+        body = """
+            invoke-super {p0, p1}, $superclass->dispatchTouchEvent(Landroid/view/MotionEvent;)Z
+            move-result v0
+            ${RuntimeCallEmitter.invoke(call, "p0 .. p1")}
+            return v0
+        """.trimIndent(),
+    )
 }

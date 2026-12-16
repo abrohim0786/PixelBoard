@@ -26,6 +26,7 @@ import {
   NEO_RGB_SINGLE_COLOR_PRESETS,
   NEO_RGB_TAP_EFFECT_OPTIONS,
   type NeoRgbConfig,
+  SwipeTrailRingBuffer,
   TapWaveRingBuffer,
   computeSpeedMultiplier,
   drawNeoRgbFrame,
@@ -137,6 +138,17 @@ function NeoRgbMiniPreview({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const tapBufferRef = useRef(new TapWaveRingBuffer());
+  const swipeBufferRef = useRef(new SwipeTrailRingBuffer());
+  const swipeTrackRef = useRef({
+    active: false,
+    pointerId: -1,
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastY: 0,
+    engaged: false,
+    strokeId: 0,
+  });
   const phaseRef = useRef(0);
   const lastFrameMsRef = useRef(0);
   const rafRef = useRef<number | null>(null);
@@ -174,7 +186,8 @@ function NeoRgbMiniPreview({
       nowMs,
       expressiveRef.current ? 22 : 8,
       previewCfgRef.current,
-      tapBufferRef.current
+      tapBufferRef.current,
+      swipeBufferRef.current
     );
   }, []);
 
@@ -201,8 +214,12 @@ function NeoRgbMiniPreview({
         !batteryFrozen &&
         cfg.tapEffect !== "off" &&
         tapBufferRef.current.countActive(nowMs, cfg.speedPercent) > 0;
+      const hasSwipe =
+        !batteryFrozen &&
+        cfg.swipeTrailEnabled &&
+        swipeBufferRef.current.countActive(nowMs, cfg.speedPercent) > 0;
 
-      if (!paused || hasTaps) {
+      if (!paused || hasTaps || hasSwipe) {
         rafRef.current = requestAnimationFrame(tick);
       }
     };
@@ -219,8 +236,12 @@ function NeoRgbMiniPreview({
       !batteryFrozen &&
       cfg.tapEffect !== "off" &&
       tapBufferRef.current.countActive(now, cfg.speedPercent) > 0;
+    const hasSwipe =
+      !batteryFrozen &&
+      cfg.swipeTrailEnabled &&
+      swipeBufferRef.current.countActive(now, cfg.speedPercent) > 0;
 
-    if (!shouldPauseLoop(cfg) || hasTaps) {
+    if (!shouldPauseLoop(cfg) || hasTaps || hasSwipe) {
       ensureLoop();
     }
 
@@ -248,6 +269,73 @@ function NeoRgbMiniPreview({
     ensureLoop();
   };
 
+  const handleMiniPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const rect = stage.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    swipeTrackRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: x,
+      startY: y,
+      lastX: x,
+      lastY: y,
+      engaged: false,
+      strokeId: swipeTrackRef.current.strokeId + 1,
+    };
+  };
+
+  const handleMiniPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const track = swipeTrackRef.current;
+    if (!track.active || track.pointerId !== e.pointerId) return;
+    if (!config.swipeTrailEnabled) return;
+    if (config.batterySaverPause && config.simulateBatterySaver) return;
+    const stage = stageRef.current;
+    if (!stage) return;
+    const rect = stage.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const dx = x - track.startX;
+    const dy = y - track.startY;
+    if (!track.engaged && dx * dx + dy * dy >= 64) {
+      track.engaged = true;
+      const now = performance.now();
+      swipeBufferRef.current.push(track.startX, track.startY, now, track.strokeId);
+      swipeBufferRef.current.push(x, y, now, track.strokeId);
+      track.lastX = x;
+      track.lastY = y;
+      ensureLoop();
+    } else if (track.engaged) {
+      const sdx = x - track.lastX;
+      const sdy = y - track.lastY;
+      if (sdx * sdx + sdy * sdy >= 9) {
+        swipeBufferRef.current.push(x, y, performance.now(), track.strokeId);
+        track.lastX = x;
+        track.lastY = y;
+        ensureLoop();
+      }
+    }
+  };
+
+  const handleMiniPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
+    const track = swipeTrackRef.current;
+    if (!track.active || track.pointerId !== e.pointerId) return;
+    if (track.engaged && config.swipeTrailEnabled && stageRef.current) {
+      const rect = stageRef.current.getBoundingClientRect();
+      swipeBufferRef.current.push(
+        e.clientX - rect.left,
+        e.clientY - rect.top,
+        performance.now(),
+        track.strokeId
+      );
+      ensureLoop();
+    }
+    track.active = false;
+    track.engaged = false;
+  };
+
   return (
     <div
       data-testid="neo-rgb-mini-preview"
@@ -273,6 +361,10 @@ function NeoRgbMiniPreview({
 
       <div
         ref={stageRef}
+        onPointerDown={handleMiniPointerDown}
+        onPointerMove={handleMiniPointerMove}
+        onPointerUp={handleMiniPointerEnd}
+        onPointerCancel={handleMiniPointerEnd}
         className="relative overflow-hidden border border-white/10 bg-[#090C12] p-2.5"
         style={{
           borderTopLeftRadius: expressiveLook ? "20px" : "8px",
@@ -1110,8 +1202,8 @@ export const SettingsSimulator: React.FC<SettingsSimulatorProps> = ({
               statusPreviewLabel="Preview"
             />
 
-            {/* Master Toggle */}
-            <div className="overflow-hidden rounded-2xl border border-[#0F172A]/10 bg-white dark:border-white/10 dark:bg-[#161B22]">
+            {/* Master Toggles */}
+            <div className="divide-y divide-[#0F172A]/10 overflow-hidden rounded-2xl border border-[#0F172A]/10 bg-white dark:divide-white/10 dark:border-white/10 dark:bg-[#161B22]">
               <div className="flex items-center justify-between gap-3 px-4 py-3.5">
                 <div>
                   <div className="text-sm font-medium">
@@ -1131,6 +1223,28 @@ export const SettingsSimulator: React.FC<SettingsSimulatorProps> = ({
                   label="Enable Neo RGB LED Theme"
                   checked={settings.neoRgb.enabled}
                   onChange={(v) => updateNeoRgb({ enabled: v })}
+                />
+              </div>
+
+              <div className="flex items-center justify-between gap-3 px-4 py-3.5">
+                <div>
+                  <div className="text-sm font-medium">
+                    {t(
+                      "gboard_patches_neo_rgb_swipe_trail_title",
+                      "Neo & Accent Swipe Trail"
+                    )}
+                  </div>
+                  <div className="text-xs text-[#5F6B7A] dark:text-[#AAB3C0]">
+                    {t(
+                      "gboard_patches_neo_rgb_swipe_trail_summary",
+                      "Render smooth neon glide trails under Neo RGB and a matching accent ribbon on standard themes"
+                    )}
+                  </div>
+                </div>
+                <ToggleSwitch
+                  label="Neo & Accent Swipe Trail"
+                  checked={settings.neoRgb.swipeTrailEnabled}
+                  onChange={(v) => updateNeoRgb({ swipeTrailEnabled: v })}
                 />
               </div>
             </div>

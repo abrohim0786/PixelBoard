@@ -117,6 +117,16 @@ export function computeActivePhenotypeOverrides(
       value: `${s.neoRgb.mode} (${s.neoRgb.tapEffect}, ${formatSpeedMultiplier(s.neoRgb.speedPercent)})`,
       source: "GboardNeoRgbRuntime",
     },
+    {
+      flag: "neo_rgb_swipe_trail",
+      value: String(s.neoRgb.swipeTrailEnabled),
+      source: "GboardNeoRgbSettings",
+    },
+    {
+      flag: "native_gestures_and_emoji_defaults",
+      value: "glide=true, cursor=true, delete=true, emoji=true",
+      source: "GboardAiWritingToolsRuntime",
+    },
   ];
 }
 

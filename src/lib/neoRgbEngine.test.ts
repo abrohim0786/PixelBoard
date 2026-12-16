@@ -2,12 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   DEFAULT_NEO_RGB_CONFIG,
+  MAX_NEO_SWIPE_POINTS,
   MAX_NEO_TAP_EVENTS,
+  SwipeTrailRingBuffer,
   TapWaveRingBuffer,
   clampBrightnessPercent,
   clampSpeedPercent,
   clampWaveRadiusPercent,
   computeSpeedMultiplier,
+  computeSwipeTrailDurationMs,
   computeTapDurationMs,
   formatSpeedMultiplier,
   getPaletteStops,
@@ -46,6 +49,26 @@ test("TapWaveRingBuffer bounds active capacity to 16 and expires stale taps", ()
   }
   assert.equal(buf.countActive(1040, 100), MAX_NEO_TAP_EVENTS);
   assert.equal(buf.countActive(5000, 100), 0);
+});
+
+test("SwipeTrailRingBuffer bounds capacity to 56 and scales duration with speed", () => {
+  const buf = new SwipeTrailRingBuffer();
+  for (let i = 0; i < MAX_NEO_SWIPE_POINTS + 14; i++) {
+    buf.push(i * 4, 80, 2000 + i, 1);
+  }
+  assert.equal(buf.countActive(2100, 100), MAX_NEO_SWIPE_POINTS);
+  assert.equal(buf.countActive(6000, 100), 0);
+
+  assert.ok(computeSwipeTrailDurationMs(200) < computeSwipeTrailDurationMs(100));
+  assert.ok(computeSwipeTrailDurationMs(50) > computeSwipeTrailDurationMs(100));
+  assert.equal(DEFAULT_NEO_RGB_CONFIG.swipeTrailEnabled, true);
+
+  const freshSwipe = new SwipeTrailRingBuffer();
+  freshSwipe.push(10, 20, 1005, 1);
+  assert.equal(freshSwipe.countActive(1000, 100), 1);
+  const freshTap = new TapWaveRingBuffer();
+  freshTap.push(10, 20, 30, 30, 1005);
+  assert.equal(freshTap.countActive(1000, 100), 1);
 });
 
 test("palette stops and interpolation yield valid 6-digit hex colors", () => {

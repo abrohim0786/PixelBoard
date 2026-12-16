@@ -49,11 +49,40 @@ public final class GboardNeoRgbRuntimeTest {
     }
 
     @Test
+    public void swipeTrailDurationScalesWithSpeedPercent() {
+        long slow = GboardNeoRgbRuntime.swipeTrailDurationMs(25);
+        long normal = GboardNeoRgbRuntime.swipeTrailDurationMs(100);
+        long fast = GboardNeoRgbRuntime.swipeTrailDurationMs(300);
+
+        Assert.assertTrue(slow > normal);
+        Assert.assertTrue(normal > fast);
+        Assert.assertTrue(fast >= 180L);
+        Assert.assertTrue(slow <= 1300L);
+    }
+
+    @Test
+    public void swipeTrailRingBufferBoundsActivePointsAndExpiresOldOnes() {
+        GboardNeoRgbRuntime.SwipeTrailRingBuffer buffer =
+                new GboardNeoRgbRuntime.SwipeTrailRingBuffer();
+        for (int i = 0; i < GboardNeoRgbRuntime.MAX_SWIPE_TRAIL_POINTS + 20; i++) {
+            buffer.pushPoint(i * 4f, 60f, 2000L + i, 1);
+        }
+
+        Assert.assertEquals(
+                GboardNeoRgbRuntime.MAX_SWIPE_TRAIL_POINTS,
+                buffer.countActive(2100L, 100));
+        Assert.assertTrue(buffer.hasActivePoints(2150L, 100));
+        Assert.assertFalse(buffer.hasActivePoints(5000L, 100));
+    }
+
+    @Test
     public void lifecycleHooksSafelyIgnoreNullViews() {
         GboardNeoRgbRuntime.onKeyboardView(null);
         GboardNeoRgbRuntime.onSoftKeyPressed(null, true);
         GboardNeoRgbRuntime.onSoftKeyPressed(null, false);
         GboardNeoRgbRuntime.onCompanionWidget(null);
         GboardNeoRgbRuntime.onPopupView(null);
+        GboardNeoRgbRuntime.onKeyboardTouchEvent(null, null);
+        Assert.assertEquals(0xFF00E5FF, GboardNeoRgbRuntime.sampleStandardAccentColor(null));
     }
 }

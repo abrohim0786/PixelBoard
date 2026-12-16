@@ -58,6 +58,7 @@ public final class GboardNeoRgbSettingsFeature implements GboardPatchesSettingsC
         int waveRadiusPercent = GboardNeoRgbSettings.readWaveRadiusPercent(prefs);
         boolean oledBacking = GboardNeoRgbSettings.readOledBacking(prefs);
         boolean batterySaverPause = GboardNeoRgbSettings.readBatterySaverPause(prefs);
+        boolean swipeTrailEnabled = GboardNeoRgbSettings.readSwipeTrailEnabled(prefs);
 
         List<GboardPatchesSettingsContract.Section> sections =
                 new ArrayList<GboardPatchesSettingsContract.Section>();
@@ -100,6 +101,16 @@ public final class GboardNeoRgbSettingsFeature implements GboardPatchesSettingsC
                 tapEffectLabel(context, tapEffect),
                 enabled,
                 () -> showTapEffectDialog(host, context, prefs, tapEffect)));
+
+        appearanceRows.add(new GboardPatchesSettingsContract.ToggleRow(
+                text(context, R.string.gboard_patches_neo_rgb_swipe_trail_title),
+                text(context, R.string.gboard_patches_neo_rgb_swipe_trail_summary),
+                true,
+                swipeTrailEnabled,
+                value -> {
+                    GboardNeoRgbSettings.writeSwipeTrailEnabled(prefs, value);
+                    GboardNeoRgbRuntime.refreshAttachedOverlays();
+                }));
 
         appearanceRows.add(new GboardPatchesSettingsContract.SelectorRow(
                 text(context, R.string.gboard_patches_neo_rgb_palette_title),

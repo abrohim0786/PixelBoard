@@ -28,6 +28,7 @@ public final class GboardNeoRgbSettings {
     public static final String PREF_KEY_WAVE_RADIUS_PERCENT = "neo_rgb_wave_radius_percent";
     public static final String PREF_KEY_OLED_BACKING = "neo_rgb_oled_backing";
     public static final String PREF_KEY_BATTERY_SAVER_PAUSE = "neo_rgb_battery_saver_pause";
+    public static final String PREF_KEY_SWIPE_TRAIL_ENABLED = "neo_rgb_swipe_trail_enabled";
 
     // Ambient LED animation modes
     public static final String MODE_NEO_WAVE = "neo_wave";
@@ -81,6 +82,7 @@ public final class GboardNeoRgbSettings {
     public static final int DEFAULT_WAVE_RADIUS_PERCENT = 75;
     public static final boolean DEFAULT_OLED_BACKING = true;
     public static final boolean DEFAULT_BATTERY_SAVER_PAUSE = true;
+    public static final boolean DEFAULT_SWIPE_TRAIL_ENABLED = true;
 
     private static volatile Boolean cachedEnabled;
     private static volatile String cachedMode;
@@ -92,6 +94,7 @@ public final class GboardNeoRgbSettings {
     private static volatile Integer cachedWaveRadiusPercent;
     private static volatile Boolean cachedOledBacking;
     private static volatile Boolean cachedBatterySaverPause;
+    private static volatile Boolean cachedSwipeTrailEnabled;
 
     private GboardNeoRgbSettings() {
     }
@@ -135,6 +138,9 @@ public final class GboardNeoRgbSettings {
         if (!preferences.contains(PREF_KEY_BATTERY_SAVER_PAUSE)) {
             editor = edit(editor, preferences).putBoolean(PREF_KEY_BATTERY_SAVER_PAUSE, DEFAULT_BATTERY_SAVER_PAUSE);
         }
+        if (!preferences.contains(PREF_KEY_SWIPE_TRAIL_ENABLED)) {
+            editor = edit(editor, preferences).putBoolean(PREF_KEY_SWIPE_TRAIL_ENABLED, DEFAULT_SWIPE_TRAIL_ENABLED);
+        }
         if (editor != null) {
             editor.apply();
         }
@@ -155,6 +161,7 @@ public final class GboardNeoRgbSettings {
         cachedWaveRadiusPercent = null;
         cachedOledBacking = null;
         cachedBatterySaverPause = null;
+        cachedSwipeTrailEnabled = null;
     }
 
     public static boolean readEnabled(SharedPreferences preferences) {
@@ -224,6 +231,13 @@ public final class GboardNeoRgbSettings {
             return DEFAULT_BATTERY_SAVER_PAUSE;
         }
         return preferences.getBoolean(PREF_KEY_BATTERY_SAVER_PAUSE, DEFAULT_BATTERY_SAVER_PAUSE);
+    }
+
+    public static boolean readSwipeTrailEnabled(SharedPreferences preferences) {
+        if (preferences == null) {
+            return DEFAULT_SWIPE_TRAIL_ENABLED;
+        }
+        return preferences.getBoolean(PREF_KEY_SWIPE_TRAIL_ENABLED, DEFAULT_SWIPE_TRAIL_ENABLED);
     }
 
     public static boolean isEnabled(Context context) {
@@ -397,6 +411,23 @@ public final class GboardNeoRgbSettings {
         }
     }
 
+    public static boolean isSwipeTrailEnabled(Context context) {
+        Boolean cached = cachedSwipeTrailEnabled;
+        if (cached != null) {
+            return cached.booleanValue();
+        }
+        if (context == null) {
+            return DEFAULT_SWIPE_TRAIL_ENABLED;
+        }
+        try {
+            boolean value = readSwipeTrailEnabled(preferences(context));
+            cachedSwipeTrailEnabled = Boolean.valueOf(value);
+            return value;
+        } catch (Throwable ignored) {
+            return DEFAULT_SWIPE_TRAIL_ENABLED;
+        }
+    }
+
     public static boolean writeEnabled(SharedPreferences preferences, boolean enabled) {
         if (preferences == null) {
             return false;
@@ -494,6 +525,15 @@ public final class GboardNeoRgbSettings {
         return saved;
     }
 
+    public static boolean writeSwipeTrailEnabled(SharedPreferences preferences, boolean enabled) {
+        if (preferences == null) {
+            return false;
+        }
+        boolean saved = preferences.edit().putBoolean(PREF_KEY_SWIPE_TRAIL_ENABLED, enabled).commit();
+        cachedSwipeTrailEnabled = Boolean.valueOf(enabled);
+        return saved;
+    }
+
     public static boolean resetDefaults(SharedPreferences preferences) {
         if (preferences == null) {
             return false;
@@ -508,6 +548,7 @@ public final class GboardNeoRgbSettings {
                 .putInt(PREF_KEY_WAVE_RADIUS_PERCENT, DEFAULT_WAVE_RADIUS_PERCENT)
                 .putBoolean(PREF_KEY_OLED_BACKING, DEFAULT_OLED_BACKING)
                 .putBoolean(PREF_KEY_BATTERY_SAVER_PAUSE, DEFAULT_BATTERY_SAVER_PAUSE)
+                .putBoolean(PREF_KEY_SWIPE_TRAIL_ENABLED, DEFAULT_SWIPE_TRAIL_ENABLED)
                 .commit();
         invalidateCache();
         return saved;

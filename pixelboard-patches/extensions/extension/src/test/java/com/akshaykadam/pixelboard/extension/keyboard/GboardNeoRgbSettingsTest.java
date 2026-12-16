@@ -36,6 +36,7 @@ public final class GboardNeoRgbSettingsTest {
         Assert.assertEquals(75, GboardNeoRgbSettings.readWaveRadiusPercent(prefs));
         Assert.assertTrue(GboardNeoRgbSettings.readOledBacking(prefs));
         Assert.assertTrue(GboardNeoRgbSettings.readBatterySaverPause(prefs));
+        Assert.assertTrue(GboardNeoRgbSettings.readSwipeTrailEnabled(prefs));
     }
 
     @Test
@@ -72,8 +73,12 @@ public final class GboardNeoRgbSettingsTest {
         Assert.assertEquals(225, GboardNeoRgbSettings.getSpeedPercent(context));
         Assert.assertEquals("2.25x", GboardNeoRgbSettings.formatSpeedMultiplier(225));
 
+        Assert.assertTrue(GboardNeoRgbSettings.writeSwipeTrailEnabled(prefs, false));
+        Assert.assertFalse(GboardNeoRgbSettings.isSwipeTrailEnabled(context));
+
         Assert.assertTrue(GboardNeoRgbSettings.resetDefaults(prefs));
         Assert.assertEquals(100, GboardNeoRgbSettings.getSpeedPercent(context));
         Assert.assertEquals(GboardNeoRgbSettings.MODE_NEO_WAVE, GboardNeoRgbSettings.getMode(context));
+        Assert.assertTrue(GboardNeoRgbSettings.isSwipeTrailEnabled(context));
     }
 }

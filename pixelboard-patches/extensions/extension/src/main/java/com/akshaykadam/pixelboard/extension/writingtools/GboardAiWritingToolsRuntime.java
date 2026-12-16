@@ -1096,6 +1096,38 @@ public final class GboardAiWritingToolsRuntime {
                 if (editor == null) editor = prefs.edit();
                 editor.putBoolean("show_suggestion_strip", true);
             }
+            if (!prefs.contains("enable_gesture_typing")) {
+                if (editor == null) editor = prefs.edit();
+                editor.putBoolean("enable_gesture_typing", true);
+            }
+            if (!prefs.contains("enable_gesture_cursor_control")) {
+                if (editor == null) editor = prefs.edit();
+                editor.putBoolean("enable_gesture_cursor_control", true);
+            }
+            if (!prefs.contains("enable_gesture_delete")) {
+                if (editor == null) editor = prefs.edit();
+                editor.putBoolean("enable_gesture_delete", true);
+            }
+            if (!prefs.contains("show_gesture_trail")) {
+                if (editor == null) editor = prefs.edit();
+                editor.putBoolean("show_gesture_trail", true);
+            }
+            if (!prefs.contains("pref_key_enable_gesture_typing")) {
+                if (editor == null) editor = prefs.edit();
+                editor.putBoolean("pref_key_enable_gesture_typing", true);
+            }
+            if (!prefs.contains("pref_key_enable_gesture_cursor_control")) {
+                if (editor == null) editor = prefs.edit();
+                editor.putBoolean("pref_key_enable_gesture_cursor_control", true);
+            }
+            if (!prefs.contains("pref_key_enable_gesture_delete")) {
+                if (editor == null) editor = prefs.edit();
+                editor.putBoolean("pref_key_enable_gesture_delete", true);
+            }
+            if (!prefs.contains("pref_key_show_gesture_trail")) {
+                if (editor == null) editor = prefs.edit();
+                editor.putBoolean("pref_key_show_gesture_trail", true);
+            }
             if (!prefs.contains(PREF_KEY_ENABLE_AUTO_PASTE_CHIPS)) {
                 if (editor == null) editor = prefs.edit();
                 editor.putBoolean(PREF_KEY_ENABLE_AUTO_PASTE_CHIPS, true);
