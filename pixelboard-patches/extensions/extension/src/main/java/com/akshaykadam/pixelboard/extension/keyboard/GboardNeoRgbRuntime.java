@@ -1,0 +1,523 @@
+/**
+ * PixelBoard - Gboard Enhancement Mod
+ *
+ * Maintained and customized by Akshay Kadam (@Akshayykadam)
+ * Repository: https://github.com/Akshayykadam/PixelBoard
+ * Licensed under the GNU General Public License v3.0 (GPLv3)
+ */
+package com.akshaykadam.pixelboard.extension.keyboard;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.ColorFilter;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.drawable.Drawable;
+import android.util.Log;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.widget.FrameLayout;
+
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
+
+/**
+ * Coordinates PixelBoard's Neo RGB LED overlays across Gboard's keyboard views,
+ * companion voice toolbar, key preview popups, and the live settings preview.
+ *
+ * <p>Hooked non-destructively via {@link GboardExpressiveLookRuntime} so it operates
+ * reliably even when Expressive Look or Key Bounce is disabled.</p>
+ */
+public final class GboardNeoRgbRuntime {
+    private static final String TAG = "GboardPatches";
+    static final int MAX_TAP_EVENTS = 16;
+    private static final long BASE_TAP_DURATION_MS = 640L;
+    private static final int OVERLAY_TAG = 0x4E454F52; // "NEOR"
+
+    private static final int[] PALETTE_NEO_RAINBOW = {
+            0xFFFF1744, 0xFFFFEA00, 0xFF00E676, 0xFF00E5FF, 0xFFD500F9
+    };
+    private static final int[] PALETTE_CYBER_NEO = {
+            0xFF00F5FF, 0xFF7B2FF7, 0xFFFF00CC, 0xFF00C2FF, 0xFF9D4EDD
+    };
+    private static final int[] PALETTE_HYPER_PLASMA = {
+            0xFFFF2A85, 0xFFFF7A00, 0xFFFFD600, 0xFF00E5FF, 0xFF651FFF
+    };
+    private static final int[] PALETTE_EMERALD_MATRIX = {
+            0xFF00FF66, 0xFF00E5A3, 0xFF00B8D4, 0xFF64FFDA, 0xFF1DE9B6
+    };
+    private static final int[] PALETTE_SOLAR_FLARE = {
+            0xFFFF1744, 0xFFFF6D00, 0xFFFFD600, 0xFFFF9100, 0xFFFF3D00
+    };
+
+    private static final Map<View, WeakReference<NeoRgbOverlayView>> overlaysByHost =
+            Collections.synchronizedMap(new WeakHashMap<View, WeakReference<NeoRgbOverlayView>>());
+    private static final Map<View, Boolean> pressedKeyStates =
+            Collections.synchronizedMap(new WeakHashMap<View, Boolean>());
+    private static final int[] tmpHostLoc = new int[2];
+    private static final int[] tmpKeyLoc = new int[2];
+
+    private GboardNeoRgbRuntime() {
+    }
+
+    /**
+     * Called from {@link GboardExpressiveLookRuntime#onKeyboardView(View)} before
+     * any Expressive Look early returns.
+     */
+    public static void onKeyboardView(View view) {
+        try {
+            if (view == null) {
+                return;
+            }
+            Context context = view.getContext();
+            if (!GboardNeoRgbSettings.isEnabled(context)) {
+                detachOverlayIfPresent(view);
+                return;
+            }
+            view.post(() -> attachOrUpdateOverlaySafely(view));
+        } catch (Throwable throwable) {
+            Log.w(TAG, "[neo-rgb] onKeyboardView failed", throwable);
+        }
+    }
+
+    /**
+     * Called from {@link GboardExpressiveLookRuntime#onSoftKeyPressed(View, boolean)}
+     * before any Expressive Look / Key Bounce early returns.
+     */
+    public static void onSoftKeyPressed(View key, boolean pressed) {
+        try {
+            if (key == null) {
+                return;
+            }
+            if (!pressed) {
+                pressedKeyStates.remove(key);
+                return;
+            }
+            if (!key.isAttachedToWindow() || key.getVisibility() != View.VISIBLE) {
+                return;
+            }
+            if (!GboardNeoRgbSettings.isEnabled(key.getContext())) {
+                return;
+            }
+            if (Boolean.TRUE.equals(pressedKeyStates.get(key))) {
+                return;
+            }
+            pressedKeyStates.put(key, Boolean.TRUE);
+
+            NeoRgbOverlayView overlay = resolveOrSelfHealOverlay(key);
+            if (overlay == null) {
+                return;
+            }
+            int keyW = key.getWidth();
+            int keyH = key.getHeight();
+            if (keyW <= 0 || keyH <= 0) {
+                return;
+            }
+            float cx;
+            float cy;
+            if (overlay.isAttachedToWindow()) {
+                overlay.getLocationOnScreen(tmpHostLoc);
+                key.getLocationOnScreen(tmpKeyLoc);
+                cx = (tmpKeyLoc[0] - tmpHostLoc[0]) + (keyW * 0.5f);
+                cy = (tmpKeyLoc[1] - tmpHostLoc[1]) + (keyH * 0.5f);
+            } else {
+                cx = key.getLeft() + (keyW * 0.5f);
+                cy = key.getTop() + (keyH * 0.5f);
+            }
+            overlay.triggerTap(cx, cy, keyW, keyH);
+        } catch (Throwable throwable) {
+            Log.w(TAG, "[neo-rgb] onSoftKeyPressed failed", throwable);
+        }
+    }
+
+    /**
+     * Applies synchronized Neo RGB edge glow to the floating companion voice widget.
+     */
+    public static void onCompanionWidget(View widget) {
+        try {
+            if (widget == null || !GboardNeoRgbSettings.isEnabled(widget.getContext())) {
+                return;
+            }
+            applyEdgeAccentDrawable(widget, 20f);
+        } catch (Throwable throwable) {
+            Log.w(TAG, "[neo-rgb] onCompanionWidget failed", throwable);
+        }
+    }
+
+    /**
+     * Tints key preview popup border with the live synchronized Neo RGB accent color.
+     */
+    public static void onPopupView(View popup) {
+        try {
+            if (popup == null || !GboardNeoRgbSettings.isEnabled(popup.getContext())) {
+                return;
+            }
+            applyEdgeAccentDrawable(popup, 14f);
+        } catch (Throwable throwable) {
+            Log.w(TAG, "[neo-rgb] onPopupView failed", throwable);
+        }
+    }
+
+    /**
+     * Registers a standalone settings preview overlay so live slider/mode/palette changes
+     * update immediately without waiting for a keyboard window layout pass.
+     */
+    public static void registerOverlay(View host, NeoRgbOverlayView overlay) {
+        if (host == null || overlay == null) {
+            return;
+        }
+        overlaysByHost.put(host, new WeakReference<NeoRgbOverlayView>(overlay));
+    }
+
+    /**
+     * Pushes newly saved Neo RGB settings to all currently attached overlays.
+     */
+    public static void refreshAttachedOverlays() {
+        try {
+            List<NeoRgbOverlayView> active = new ArrayList<NeoRgbOverlayView>();
+            synchronized (overlaysByHost) {
+                for (WeakReference<NeoRgbOverlayView> ref : overlaysByHost.values()) {
+                    NeoRgbOverlayView view = ref == null ? null : ref.get();
+                    if (view != null) {
+                        active.add(view);
+                    }
+                }
+            }
+            for (NeoRgbOverlayView view : active) {
+                view.post(view::reloadConfigurationFromPreferences);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void attachOrUpdateOverlaySafely(View view) {
+        try {
+            if (view == null || !view.isAttachedToWindow()) {
+                return;
+            }
+            ViewGroup host = findKeyboardContainerHost(view);
+            if (host == null) {
+                return;
+            }
+            NeoRgbOverlayView overlay = findExistingOverlay(host);
+            if (overlay == null) {
+                overlay = new NeoRgbOverlayView(host.getContext());
+                overlay.setId(OVERLAY_TAG);
+                ViewGroup.LayoutParams lp = new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT);
+                host.addView(overlay, lp);
+            } else {
+                overlay.reloadConfigurationFromPreferences();
+            }
+            overlaysByHost.put(host, new WeakReference<NeoRgbOverlayView>(overlay));
+        } catch (Throwable throwable) {
+            Log.w(TAG, "[neo-rgb] attachOrUpdateOverlaySafely failed", throwable);
+        }
+    }
+
+    private static NeoRgbOverlayView resolveOrSelfHealOverlay(View key) {
+        // Walk up the hierarchy looking for an existing tracked overlay or attachable root container
+        ViewGroup bestContainer = null;
+        ViewParent parent = key.getParent();
+        while (parent instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) parent;
+            WeakReference<NeoRgbOverlayView> ref = overlaysByHost.get(group);
+            if (ref != null && ref.get() != null && ref.get().isAttachedToWindow()) {
+                return ref.get();
+            }
+            NeoRgbOverlayView childOverlay = findExistingOverlay(group);
+            if (childOverlay != null) {
+                overlaysByHost.put(group, new WeakReference<NeoRgbOverlayView>(childOverlay));
+                return childOverlay;
+            }
+            if (group instanceof FrameLayout || "SoftKeyboardView".equals(group.getClass().getSimpleName())) {
+                bestContainer = group;
+                if (group.getClass().getName().endsWith(".SoftKeyboardView")) {
+                    break;
+                }
+            }
+            parent = group.getParent();
+        }
+        if (bestContainer == null) {
+            bestContainer = findKeyboardContainerHost(key.getRootView());
+        }
+        if (bestContainer != null) {
+            attachOrUpdateOverlaySafely(bestContainer);
+            WeakReference<NeoRgbOverlayView> ref = overlaysByHost.get(bestContainer);
+            return ref == null ? findExistingOverlay(bestContainer) : ref.get();
+        }
+        return null;
+    }
+
+    private static ViewGroup findKeyboardContainerHost(View candidate) {
+        if (candidate == null) {
+            return null;
+        }
+        if (candidate instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) candidate;
+            if (group.getClass().getName().endsWith(".SoftKeyboardView")) {
+                return group;
+            }
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View child = group.getChildAt(i);
+                if (child.getVisibility() == View.VISIBLE && child.getClass().getName().endsWith(".SoftKeyboardView")) {
+                    return (ViewGroup) child;
+                }
+            }
+            return group;
+        }
+        View root = candidate.getRootView();
+        return root instanceof ViewGroup ? (ViewGroup) root : null;
+    }
+
+    private static NeoRgbOverlayView findExistingOverlay(ViewGroup container) {
+        for (int i = container.getChildCount() - 1; i >= 0; i--) {
+            View child = container.getChildAt(i);
+            if (child instanceof NeoRgbOverlayView) {
+                return (NeoRgbOverlayView) child;
+            }
+        }
+        return null;
+    }
+
+    private static void detachOverlayIfPresent(View view) {
+        ViewGroup host = findKeyboardContainerHost(view);
+        if (host == null) {
+            return;
+        }
+        NeoRgbOverlayView overlay = findExistingOverlay(host);
+        if (overlay != null) {
+            overlay.reloadConfigurationFromPreferences();
+        }
+    }
+
+    private static void applyEdgeAccentDrawable(View target, float radiusDp) {
+        if (target == null) {
+            return;
+        }
+        Drawable bg = target.getBackground();
+        if (bg instanceof NeoRgbAccentEdgeDrawable) {
+            ((NeoRgbAccentEdgeDrawable) bg).refreshFromContext(target.getContext());
+            return;
+        }
+        target.setBackground(new NeoRgbAccentEdgeDrawable(bg, target.getContext(), radiusDp));
+    }
+
+    /**
+     * Wraps a target view's stock background with a subtle synchronized Neo RGB border
+     * while implementing {@link KeyboardThemeColors.ModOwnedDrawable} so theme sampling skips it.
+     */
+    static final class NeoRgbAccentEdgeDrawable extends Drawable
+            implements KeyboardThemeColors.ModOwnedDrawable {
+        private final Drawable delegate;
+        private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private final float radiusPx;
+
+        NeoRgbAccentEdgeDrawable(Drawable delegate, Context context, float radiusDp) {
+            this.delegate = delegate;
+            float density = context == null
+                    ? 1f
+                    : Math.max(1f, context.getResources().getDisplayMetrics().density);
+            this.radiusPx = radiusDp * density;
+            borderPaint.setStyle(Paint.Style.STROKE);
+            borderPaint.setStrokeWidth(1.8f * density);
+            refreshFromContext(context);
+        }
+
+        void refreshFromContext(Context context) {
+            if (context == null) {
+                return;
+            }
+            int[] stops = new int[5];
+            int single = GboardNeoRgbSettings.parseColorSafe(
+                    GboardNeoRgbSettings.getSingleColor(context), 0xFF00E5FF);
+            fillPaletteStops(GboardNeoRgbSettings.getPalette(context), single, stops);
+            int brightness = GboardNeoRgbSettings.getBrightnessPercent(context);
+            int baseColor = stops[0];
+            int alpha = Math.round(190f * (brightness / 100f));
+            borderPaint.setColor((baseColor & 0x00FFFFFF) | ((alpha & 0xFF) << 24));
+            invalidateSelf();
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            if (delegate != null) {
+                delegate.setBounds(getBounds());
+                delegate.draw(canvas);
+            }
+            Rect bounds = getBounds();
+            if (bounds.isEmpty()) {
+                return;
+            }
+            rect.set(bounds);
+            float inset = borderPaint.getStrokeWidth() * 0.5f;
+            rect.inset(inset, inset);
+            canvas.drawRoundRect(rect, radiusPx, radiusPx, borderPaint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            if (delegate != null) {
+                delegate.setAlpha(alpha);
+            }
+            borderPaint.setAlpha(alpha);
+        }
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {
+            if (delegate != null) {
+                delegate.setColorFilter(colorFilter);
+            }
+            borderPaint.setColorFilter(colorFilter);
+        }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    // ---- Pure JVM-testable animation & palette math ------------------------
+
+    public static float computeSpeedMultiplier(int speedPercent) {
+        return GboardNeoRgbSettings.clampSpeedPercent(speedPercent) / 100f;
+    }
+
+    public static long tapDurationMs(int speedPercent) {
+        float mult = computeSpeedMultiplier(speedPercent);
+        return Math.max(200L, Math.min(1800L, Math.round(BASE_TAP_DURATION_MS / Math.max(0.25f, mult))));
+    }
+
+    public static boolean shouldPauseAnimations(
+            boolean batterySaverActiveAndRespectEnabled,
+            boolean motionEnabled) {
+        return batterySaverActiveAndRespectEnabled || !motionEnabled;
+    }
+
+    public static void fillPaletteStops(String paletteId, int singleNeonColor, int[] outStops) {
+        if (outStops == null || outStops.length < 5) {
+            return;
+        }
+        if (GboardNeoRgbSettings.PALETTE_SINGLE_NEON.equals(paletteId)) {
+            int opaqueSingle = singleNeonColor | 0xFF000000;
+            int bright = KeyboardThemeColors.blendColors(opaqueSingle, Color.WHITE, 0.25f);
+            int deep = KeyboardThemeColors.blendColors(opaqueSingle, 0xFF050A18, 0.30f);
+            outStops[0] = opaqueSingle;
+            outStops[1] = bright;
+            outStops[2] = opaqueSingle;
+            outStops[3] = deep;
+            outStops[4] = bright;
+            return;
+        }
+        int[] src;
+        if (GboardNeoRgbSettings.PALETTE_CYBER_NEO.equals(paletteId)) {
+            src = PALETTE_CYBER_NEO;
+        } else if (GboardNeoRgbSettings.PALETTE_HYPER_PLASMA.equals(paletteId)) {
+            src = PALETTE_HYPER_PLASMA;
+        } else if (GboardNeoRgbSettings.PALETTE_EMERALD_MATRIX.equals(paletteId)) {
+            src = PALETTE_EMERALD_MATRIX;
+        } else if (GboardNeoRgbSettings.PALETTE_SOLAR_FLARE.equals(paletteId)) {
+            src = PALETTE_SOLAR_FLARE;
+        } else {
+            src = PALETTE_NEO_RAINBOW;
+        }
+        System.arraycopy(src, 0, outStops, 0, 5);
+    }
+
+    public static int interpolatePaletteColor(int[] stops, float t) {
+        if (stops == null || stops.length == 0) {
+            return 0xFF00E5FF;
+        }
+        if (stops.length == 1) {
+            return stops[0];
+        }
+        float wrapped = t % 1f;
+        if (wrapped < 0f) {
+            wrapped += 1f;
+        }
+        float scaled = wrapped * stops.length;
+        int idx0 = ((int) Math.floor(scaled)) % stops.length;
+        int idx1 = (idx0 + 1) % stops.length;
+        float frac = scaled - (float) Math.floor(scaled);
+        return KeyboardThemeColors.blendColors(stops[idx0], stops[idx1], frac);
+    }
+
+    /**
+     * Pre-allocated fixed-capacity ring buffer for zero-GC reactive tap waves.
+     */
+    public static final class TapEvent {
+        public boolean active;
+        public float centerX;
+        public float centerY;
+        public float keyWidth;
+        public float keyHeight;
+        public long startMs;
+    }
+
+    public static final class TapEventRingBuffer {
+        private final TapEvent[] events = new TapEvent[MAX_TAP_EVENTS];
+        private int cursor;
+
+        public TapEventRingBuffer() {
+            for (int i = 0; i < MAX_TAP_EVENTS; i++) {
+                events[i] = new TapEvent();
+            }
+        }
+
+        public int capacity() {
+            return MAX_TAP_EVENTS;
+        }
+
+        public TapEvent getAt(int index) {
+            return events[index];
+        }
+
+        public void pushTap(float cx, float cy, float keyWidth, float keyHeight, long startMs) {
+            TapEvent slot = events[cursor];
+            slot.active = true;
+            slot.centerX = cx;
+            slot.centerY = cy;
+            slot.keyWidth = keyWidth;
+            slot.keyHeight = keyHeight;
+            slot.startMs = startMs;
+            cursor = (cursor + 1) % MAX_TAP_EVENTS;
+        }
+
+        public void clear() {
+            for (TapEvent event : events) {
+                event.active = false;
+            }
+            cursor = 0;
+        }
+
+        public int countActive(long nowMs, int speedPercent) {
+            long durationMs = tapDurationMs(speedPercent);
+            int count = 0;
+            for (TapEvent event : events) {
+                if (event.active) {
+                    long elapsed = nowMs - event.startMs;
+                    if (elapsed >= 0L && elapsed < durationMs) {
+                        count++;
+                    } else if (elapsed >= durationMs) {
+                        event.active = false;
+                    }
+                }
+            }
+            return count;
+        }
+
+        public boolean hasActiveTaps(long nowMs, int speedPercent) {
+            return countActive(nowMs, speedPercent) > 0;
+        }
+    }
+}

@@ -234,6 +234,7 @@ public final class GboardExpressiveLookRuntime {
     }
 
     public static void onKeyboardView(View view) {
+        GboardNeoRgbRuntime.onKeyboardView(view);
         try {
             if (view == null || !GboardExpressiveLookSettings.isEnabled(view.getContext())) {
                 return;
@@ -246,6 +247,7 @@ public final class GboardExpressiveLookRuntime {
     }
 
     public static void onCompanionWidget(View widget) {
+        GboardNeoRgbRuntime.onCompanionWidget(widget);
         try {
             if (widget == null || voiceToolbars.containsKey(widget)
                     || !GboardExpressiveLookSettings.isEnabled(widget.getContext())) {
@@ -274,6 +276,7 @@ public final class GboardExpressiveLookRuntime {
      * the key bounce animation setting is enabled.
      */
     public static void onSoftKeyPressed(View key, boolean pressed) {
+        GboardNeoRgbRuntime.onSoftKeyPressed(key, pressed);
         try {
             if (key == null || !key.isAttachedToWindow() || key.getVisibility() != View.VISIBLE) {
                 if (key != null && !pressed) {
@@ -335,6 +338,7 @@ public final class GboardExpressiveLookRuntime {
      * about to appear, adding a crisp bottom-anchored spring pop-in when key bounce is enabled.
      */
     public static void onPopupView(View popup) {
+        GboardNeoRgbRuntime.onPopupView(popup);
         try {
             if (popup == null
                     || !GboardExpressiveLookSettings.isEnabled(popup.getContext())

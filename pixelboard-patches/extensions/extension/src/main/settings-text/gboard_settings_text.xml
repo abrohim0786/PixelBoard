@@ -2969,4 +2969,220 @@
         <translation locale="th">นำเข้าไม่สำเร็จ: %1$s</translation>
         <translation locale="uk">Помилка імпорту: %1$s</translation>
     </string>
+    <string name="gboard_patches_neo_rgb_title">
+        <translation locale="en">Neo RGB LED Theme</translation>
+        <translation locale="hi">नियो RGB LED थीम</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_summary">
+        <translation locale="en">Dynamic RGB lighting, reactive tap waves, and custom speed slider</translation>
+        <translation locale="hi">डायनामिक RGB लाइटिंग, रिएक्टिव टैप वेव्स और कस्टम स्पीड स्लाइडर</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_header_summary">
+        <translation locale="en">Customize 60 FPS Neo RGB ambient waves, key tap animations, OLED dark backing, and animation speed.</translation>
+        <translation locale="hi">60 FPS नियो RGB वेव्स, की-टैप एनिमेशन, OLED डार्क बैकिंग और स्पीड कस्टमाइज़ करें।</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_section_preview">
+        <translation locale="en">Live Interactive Preview</translation>
+        <translation locale="hi">लाइव इंटरैक्टिव पूर्वावलोकन</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_preview_title">
+        <translation locale="en">Tap keys below to test waves</translation>
+        <translation locale="hi">वेव्स टेस्ट करने के लिए नीचे कीज़ टैप करें</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_preview_summary">
+        <translation locale="en">Speed, palette, and tap wave changes preview here in real time.</translation>
+        <translation locale="hi">स्पीड, पैलेट और टैप वेव बदलाव तुरंत यहाँ दिखते हैं।</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_enabled_title">
+        <translation locale="en">Enable Neo RGB LED Theme</translation>
+        <translation locale="hi">नियो RGB LED थीम सक्षम करें</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_enabled_summary">
+        <translation locale="en">Render hardware-accelerated RGB lighting and tap waves on the keyboard</translation>
+        <translation locale="hi">कीबोर्ड पर स्मूद RGB लाइटिंग और टैप वेव्स दिखाएँ</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_section_appearance">
+        <translation locale="en">Lighting &amp; Tap Animations</translation>
+        <translation locale="hi">लाइटिंग और टैप एनिमेशन</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_mode_title">
+        <translation locale="en">Ambient Animation Mode</translation>
+        <translation locale="hi">एम्बिएंट एनिमेशन मोड</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_mode_summary">
+        <translation locale="en">Choose the continuous RGB glow style across keys and borders</translation>
+        <translation locale="hi">कीज़ और बॉर्डर पर लगातार चलने वाला RGB स्टाइल चुनें</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_mode_neo_wave">
+        <translation locale="en">Neo Wave</translation>
+        <translation locale="hi">नियो वेव</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_mode_tap_wave">
+        <translation locale="en">Tap Wave Idle</translation>
+        <translation locale="hi">टैप वेव आइडल</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_mode_breathing">
+        <translation locale="en">Breathing Pulse</translation>
+        <translation locale="hi">ब्रीदिंग पल्स</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_mode_diagonal_spectrum">
+        <translation locale="en">Diagonal Spectrum</translation>
+        <translation locale="hi">डायगोनल स्पेक्ट्रम</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_mode_edge_neon_glow">
+        <translation locale="en">Edge Neon Glow</translation>
+        <translation locale="hi">एज नियॉन ग्लो</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_mode_static_neo">
+        <translation locale="en">Static Neo</translation>
+        <translation locale="hi">स्टैटिक नियो</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_tap_effect_title">
+        <translation locale="en">Tap Wave Animation</translation>
+        <translation locale="hi">टैप वेव एनिमेशन</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_tap_effect_summary">
+        <translation locale="en">Reactive glow emitted from each key on touch down</translation>
+        <translation locale="hi">हर की दबाने पर निकलने वाला रिएक्टिव ग्लो</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_tap_radial_wave">
+        <translation locale="en">Radial Ripple Wave</translation>
+        <translation locale="hi">रेडियल रिपल वेव</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_tap_neon_burst">
+        <translation locale="en">Neon Keycap Burst</translation>
+        <translation locale="hi">नियॉन कीकैप बर्स्ट</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_tap_row_col_cross">
+        <translation locale="en">Row &amp; Column Cross Beam</translation>
+        <translation locale="hi">रो और कॉलम क्रॉस बीम</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_tap_wave_and_burst">
+        <translation locale="en">Wave + Burst</translation>
+        <translation locale="hi">वेव + बर्स्ट</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_tap_off">
+        <translation locale="en">Off</translation>
+        <translation locale="hi">बंद</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_palette_title">
+        <translation locale="en">Neo Color Palette</translation>
+        <translation locale="hi">नियो कलर पैलेट</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_palette_summary">
+        <translation locale="en">Select a neon spectrum or single-color LED theme</translation>
+        <translation locale="hi">नियॉन स्पेक्ट्रम या सिंगल-कलर LED थीम चुनें</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_palette_neo_rainbow">
+        <translation locale="en">Neo Rainbow</translation>
+        <translation locale="hi">नियो रेनबो</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_palette_cyber_neo">
+        <translation locale="en">Cyber Neo</translation>
+        <translation locale="hi">साइबर नियो</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_palette_hyper_plasma">
+        <translation locale="en">Hyper Plasma</translation>
+        <translation locale="hi">हाइपर प्लाज़्मा</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_palette_emerald_matrix">
+        <translation locale="en">Emerald Matrix</translation>
+        <translation locale="hi">एमराल्ड मैट्रिक्स</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_palette_solar_flare">
+        <translation locale="en">Solar Flare</translation>
+        <translation locale="hi">सोलर फ्लेयर</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_palette_single_neon">
+        <translation locale="en">Single Neon</translation>
+        <translation locale="hi">सिंगल नियॉन</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_single_color_title">
+        <translation locale="en">Single Neon Color</translation>
+        <translation locale="hi">सिंगल नियॉन कलर</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_single_color_summary">
+        <translation locale="en">Monochrome neon accent used for Single Neon mode</translation>
+        <translation locale="hi">सिंगल नियॉन मोड के लिए मोनोक्रोम नियॉन रंग</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_color_cyan">
+        <translation locale="en">Electric Cyan (#00E5FF)</translation>
+        <translation locale="hi">इलेक्ट्रिक सियान (#00E5FF)</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_color_magenta">
+        <translation locale="en">Hyper Magenta (#FF00CC)</translation>
+        <translation locale="hi">हाइपर मैजेंटा (#FF00CC)</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_color_lime">
+        <translation locale="en">Matrix Lime (#00FF66)</translation>
+        <translation locale="hi">मैट्रिक्स लाइम (#00FF66)</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_color_blue">
+        <translation locale="en">Volt Blue (#2979FF)</translation>
+        <translation locale="hi">वोल्ट ब्लू (#2979FF)</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_color_crimson">
+        <translation locale="en">Crimson Pulse (#FF1744)</translation>
+        <translation locale="hi">क्रिमसन पल्स (#FF1744)</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_color_gold">
+        <translation locale="en">Solar Gold (#FFD600)</translation>
+        <translation locale="hi">सोलर गोल्ड (#FFD600)</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_section_controls">
+        <translation locale="en">Speed &amp; Glow Controls</translation>
+        <translation locale="hi">स्पीड और ग्लो नियंत्रण</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_speed_title">
+        <translation locale="en">Animation Speed</translation>
+        <translation locale="hi">एनिमेशन स्पीड</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_speed_summary">
+        <translation locale="en">Adjust wave drift velocity and tap ripple pace (0.25x to 3.00x)</translation>
+        <translation locale="hi">वेव गति और टैप रिपल स्पीड सेट करें (0.25x से 3.00x)</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_brightness_title">
+        <translation locale="en">LED Glow Brightness</translation>
+        <translation locale="hi">LED ग्लो ब्राइटनेस</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_brightness_summary">
+        <translation locale="en">Balance neon saturation against keycap legibility (20% to 100%)</translation>
+        <translation locale="hi">नीयन चमक और कीकैप पठनीयता संतुलित करें (20% से 100%)</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_wave_radius_title">
+        <translation locale="en">Tap Wave Spread</translation>
+        <translation locale="hi">टैप वेव फैलाव</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_wave_radius_summary">
+        <translation locale="en">Control how far reactive tap ripples and cross beams travel</translation>
+        <translation locale="hi">टैप रिपल और क्रॉस बीम की दूरी नियंत्रित करें</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_section_performance">
+        <translation locale="en">Surface &amp; Battery</translation>
+        <translation locale="hi">सतह और बैटरी</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_oled_backing_title">
+        <translation locale="en">OLED Dark Backing</translation>
+        <translation locale="hi">OLED डार्क बैकिंग</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_oled_backing_summary">
+        <translation locale="en">Deepen the keyboard backdrop so neon waves pop without washing out labels</translation>
+        <translation locale="hi">गहरा बैकग्राउंड जोड़ें ताकि नियॉन रंग उभरें</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_battery_saver_title">
+        <translation locale="en">Auto-pause on Battery Saver</translation>
+        <translation locale="hi">बैटरी सेवर पर स्वतः रोकें</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_battery_saver_summary">
+        <translation locale="en">Freeze animation to a clean static Neo frame when Battery Saver is active</translation>
+        <translation locale="hi">बैटरी सेवर चालू होने पर एनिमेशन को स्टैटिक फ्रेम पर रोकें</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_reset_title">
+        <translation locale="en">Reset Neo RGB defaults</translation>
+        <translation locale="hi">नियो RGB डिफ़ॉल्ट रीसेट करें</translation>
+    </string>
+    <string name="gboard_patches_neo_rgb_reset_summary">
+        <translation locale="en">Restore Neo Wave, Wave + Burst, Neo Rainbow, and 1.00x speed</translation>
+        <translation locale="hi">नियो वेव, वेव + बर्स्ट, नियो रेनबो और 1.00x स्पीड पर वापस जाएँ</translation>
+    </string>
 </settings-text>

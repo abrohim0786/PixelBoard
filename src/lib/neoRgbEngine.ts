@@ -1,0 +1,508 @@
+export type NeoRgbAmbientMode =
+  | "neo_wave"
+  | "tap_wave"
+  | "breathing"
+  | "diagonal_spectrum"
+  | "edge_neon_glow"
+  | "static_neo";
+
+export type NeoRgbTapEffect =
+  | "radial_wave"
+  | "neon_burst"
+  | "row_col_cross"
+  | "wave_and_burst"
+  | "off";
+
+export type NeoRgbPaletteId =
+  | "neo_rainbow"
+  | "cyber_neo"
+  | "hyper_plasma"
+  | "emerald_matrix"
+  | "solar_flare"
+  | "single_neon";
+
+export interface NeoRgbConfig {
+  enabled: boolean;
+  mode: NeoRgbAmbientMode;
+  tapEffect: NeoRgbTapEffect;
+  palette: NeoRgbPaletteId;
+  singleColor: string;
+  speedPercent: number; // 25..300
+  brightnessPercent: number; // 20..100
+  waveRadiusPercent: number; // 30..100
+  oledBacking: boolean;
+  batterySaverPause: boolean;
+  simulateBatterySaver: boolean;
+}
+
+export const DEFAULT_NEO_RGB_CONFIG: NeoRgbConfig = {
+  enabled: false,
+  mode: "neo_wave",
+  tapEffect: "wave_and_burst",
+  palette: "neo_rainbow",
+  singleColor: "#00E5FF",
+  speedPercent: 100,
+  brightnessPercent: 80,
+  waveRadiusPercent: 75,
+  oledBacking: true,
+  batterySaverPause: true,
+  simulateBatterySaver: false,
+};
+
+export const NEO_RGB_MODE_OPTIONS: Array<{
+  id: NeoRgbAmbientMode;
+  label: string;
+  description: string;
+}> = [
+  { id: "neo_wave", label: "Neo Wave", description: "Smooth flowing horizontal spectrum" },
+  { id: "tap_wave", label: "Tap Wave Idle", description: "Dark idle frame + glowing tap waves" },
+  { id: "breathing", label: "Breathing Pulse", description: "Rhythmic neon perimeter breathing" },
+  { id: "diagonal_spectrum", label: "Diagonal Spectrum", description: "Sweeping 45-degree color bands" },
+  { id: "edge_neon_glow", label: "Edge Neon Glow", description: "Concentrated neon contour lightbar" },
+  { id: "static_neo", label: "Static Neo", description: "Zero-motion static neon gradient" },
+];
+
+export const NEO_RGB_TAP_EFFECT_OPTIONS: Array<{
+  id: NeoRgbTapEffect;
+  label: string;
+}> = [
+  { id: "wave_and_burst", label: "Wave + Burst" },
+  { id: "radial_wave", label: "Radial Ripple Wave" },
+  { id: "neon_burst", label: "Neon Keycap Burst" },
+  { id: "row_col_cross", label: "Row & Column Cross Beam" },
+  { id: "off", label: "Off" },
+];
+
+export const NEO_RGB_PALETTE_OPTIONS: Array<{
+  id: NeoRgbPaletteId;
+  label: string;
+  stops: string[];
+}> = [
+  {
+    id: "neo_rainbow",
+    label: "Neo Rainbow",
+    stops: ["#FF1744", "#FFEA00", "#00E676", "#00E5FF", "#D500F9"],
+  },
+  {
+    id: "cyber_neo",
+    label: "Cyber Neo",
+    stops: ["#00F5FF", "#7B2FF7", "#FF00CC", "#00C2FF", "#9D4EDD"],
+  },
+  {
+    id: "hyper_plasma",
+    label: "Hyper Plasma",
+    stops: ["#FF2A85", "#FF7A00", "#FFD600", "#00E5FF", "#651FFF"],
+  },
+  {
+    id: "emerald_matrix",
+    label: "Emerald Matrix",
+    stops: ["#00FF66", "#00E5A3", "#00B8D4", "#64FFDA", "#1DE9B6"],
+  },
+  {
+    id: "solar_flare",
+    label: "Solar Flare",
+    stops: ["#FF1744", "#FF6D00", "#FFD600", "#FF9100", "#FF3D00"],
+  },
+  {
+    id: "single_neon",
+    label: "Single Neon",
+    stops: ["#00E5FF", "#80F2FF", "#00E5FF", "#0A3A54", "#80F2FF"],
+  },
+];
+
+export const NEO_RGB_SINGLE_COLOR_PRESETS: Array<{
+  hex: string;
+  label: string;
+}> = [
+  { hex: "#00E5FF", label: "Electric Cyan" },
+  { hex: "#FF00CC", label: "Hyper Magenta" },
+  { hex: "#00FF66", label: "Matrix Lime" },
+  { hex: "#2979FF", label: "Volt Blue" },
+  { hex: "#FF1744", label: "Crimson Pulse" },
+  { hex: "#FFD600", label: "Solar Gold" },
+];
+
+export function clampAndSnap(
+  value: number,
+  min: number,
+  max: number,
+  step: number
+): number {
+  const clamped = Math.max(min, Math.min(max, value));
+  if (step <= 1) return Math.round(clamped);
+  const snapped = min + Math.round((clamped - min) / step) * step;
+  return Math.max(min, Math.min(max, snapped));
+}
+
+export function clampSpeedPercent(value: number): number {
+  return clampAndSnap(value, 25, 300, 5);
+}
+
+export function clampBrightnessPercent(value: number): number {
+  return clampAndSnap(value, 20, 100, 5);
+}
+
+export function clampWaveRadiusPercent(value: number): number {
+  return clampAndSnap(value, 30, 100, 5);
+}
+
+export function computeSpeedMultiplier(speedPercent: number): number {
+  return clampSpeedPercent(speedPercent) / 100;
+}
+
+export function formatSpeedMultiplier(speedPercent: number): string {
+  return `${computeSpeedMultiplier(speedPercent).toFixed(2)}x`;
+}
+
+export function computeTapDurationMs(speedPercent: number): number {
+  const mult = computeSpeedMultiplier(speedPercent);
+  return Math.max(200, Math.min(1800, Math.round(640 / Math.max(0.25, mult))));
+}
+
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = hex.replace("#", "").trim();
+  if (clean.length !== 6) return [0, 229, 255];
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if ([r, g, b].some((v) => Number.isNaN(v))) return [0, 229, 255];
+  return [r, g, b];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const toHex = (n: number) =>
+    Math.max(0, Math.min(255, Math.round(n)))
+      .toString(16)
+      .padStart(2, "0")
+      .toUpperCase();
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+export function blendHexColors(fromHex: string, toHex: string, ratio: number): string {
+  const t = Math.max(0, Math.min(1, ratio));
+  const [r1, g1, b1] = parseHexRgb(fromHex);
+  const [r2, g2, b2] = parseHexRgb(toHex);
+  return rgbToHex(
+    r1 + (r2 - r1) * t,
+    g1 + (g2 - g1) * t,
+    b1 + (b2 - b1) * t
+  );
+}
+
+export function getPaletteStops(
+  paletteId: NeoRgbPaletteId,
+  singleColor: string
+): string[] {
+  if (paletteId === "single_neon") {
+    const safeSingle = /^#[0-9A-Fa-f]{6}$/.test(singleColor)
+      ? singleColor.toUpperCase()
+      : "#00E5FF";
+    const bright = blendHexColors(safeSingle, "#FFFFFF", 0.25);
+    const deep = blendHexColors(safeSingle, "#050A18", 0.30);
+    return [safeSingle, bright, safeSingle, deep, bright];
+  }
+  const preset = NEO_RGB_PALETTE_OPTIONS.find((item) => item.id === paletteId);
+  return preset ? [...preset.stops] : [...NEO_RGB_PALETTE_OPTIONS[0].stops];
+}
+
+export function interpolatePaletteColor(stops: string[], t: number): string {
+  if (stops.length === 0) return "#00E5FF";
+  if (stops.length === 1) return stops[0];
+  let wrapped = t % 1;
+  if (wrapped < 0) wrapped += 1;
+  const scaled = wrapped * stops.length;
+  const idx0 = Math.floor(scaled) % stops.length;
+  const idx1 = (idx0 + 1) % stops.length;
+  const frac = scaled - Math.floor(scaled);
+  return blendHexColors(stops[idx0], stops[idx1], frac);
+}
+
+export function hexWithAlpha(hex: string, alpha: number): string {
+  const [r, g, b] = parseHexRgb(hex);
+  const a = Math.max(0, Math.min(1, alpha)).toFixed(3);
+  return `rgba(${r}, ${g}, ${b}, ${a})`;
+}
+
+export interface NeoTapEvent {
+  active: boolean;
+  cx: number;
+  cy: number;
+  width: number;
+  height: number;
+  startMs: number;
+}
+
+export const MAX_NEO_TAP_EVENTS = 16;
+
+export class TapWaveRingBuffer {
+  readonly events: NeoTapEvent[] = Array.from(
+    { length: MAX_NEO_TAP_EVENTS },
+    () => ({
+      active: false,
+      cx: 0,
+      cy: 0,
+      width: 0,
+      height: 0,
+      startMs: 0,
+    })
+  );
+
+  private cursor = 0;
+
+  push(cx: number, cy: number, width: number, height: number, startMs: number): void {
+    const slot = this.events[this.cursor];
+    slot.active = true;
+    slot.cx = cx;
+    slot.cy = cy;
+    slot.width = width;
+    slot.height = height;
+    slot.startMs = startMs;
+    this.cursor = (this.cursor + 1) % MAX_NEO_TAP_EVENTS;
+  }
+
+  clear(): void {
+    for (const ev of this.events) {
+      ev.active = false;
+    }
+    this.cursor = 0;
+  }
+
+  countActive(nowMs: number, speedPercent: number): number {
+    const duration = computeTapDurationMs(speedPercent);
+    let count = 0;
+    for (const ev of this.events) {
+      if (!ev.active) continue;
+      const elapsed = nowMs - ev.startMs;
+      if (elapsed >= 0 && elapsed < duration) {
+        count++;
+      } else if (elapsed >= duration) {
+        ev.active = false;
+      }
+    }
+    return count;
+  }
+}
+
+export function shouldPauseLoop(config: NeoRgbConfig): boolean {
+  if (!config.enabled) return true;
+  if (config.batterySaverPause && config.simulateBatterySaver) return true;
+  if (config.mode === "static_neo") return true;
+  return false;
+}
+
+export function drawNeoRgbFrame(
+  ctx: CanvasRenderingContext2D,
+  w: number,
+  h: number,
+  phase: number,
+  nowMs: number,
+  topCornerRadiusPx: number,
+  config: NeoRgbConfig,
+  tapBuffer: TapWaveRingBuffer
+): void {
+  if (!config.enabled || w <= 0 || h <= 0) return;
+
+  const stops = getPaletteStops(config.palette, config.singleColor);
+  const brightness = clampBrightnessPercent(config.brightnessPercent) / 100;
+  const speedMult = computeSpeedMultiplier(config.speedPercent);
+  const spreadRatio = clampWaveRadiusPercent(config.waveRadiusPercent) / 100;
+  const topR = Math.min(topCornerRadiusPx, w * 0.45, h * 0.45);
+  const bottomR = 14;
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(0, topR);
+  ctx.quadraticCurveTo(0, 0, topR, 0);
+  ctx.lineTo(w - topR, 0);
+  ctx.quadraticCurveTo(w, 0, w, topR);
+  ctx.lineTo(w, h - bottomR);
+  ctx.quadraticCurveTo(w, h, w - bottomR, h);
+  ctx.lineTo(bottomR, h);
+  ctx.quadraticCurveTo(0, h, 0, h - bottomR);
+  ctx.closePath();
+  ctx.clip();
+
+  if (config.oledBacking) {
+    const oledAlpha = 0.22 * (0.55 + 0.45 * brightness);
+    ctx.fillStyle = `rgba(5, 7, 11, ${oledAlpha.toFixed(3)})`;
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  const buildRepeatingGradient = (
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    offsetFrac: number,
+    alpha: number
+  ) => {
+    const grad = ctx.createLinearGradient(x0, y0, x1, y1);
+    for (let i = 0; i <= 5; i++) {
+      const sampleT = (i / 5 + offsetFrac) % 1;
+      grad.addColorStop(i / 5, hexWithAlpha(interpolatePaletteColor(stops, sampleT), alpha));
+    }
+    return grad;
+  };
+
+  // Ambient Layer
+  if (config.mode === "neo_wave") {
+    ctx.fillStyle = buildRepeatingGradient(0, 0, w, 0, phase, 0.16 * brightness);
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = buildRepeatingGradient(0, 0, w, h, phase, 0.68 * brightness);
+    ctx.lineWidth = 3.2;
+    ctx.stroke();
+  } else if (config.mode === "diagonal_spectrum") {
+    ctx.fillStyle = buildRepeatingGradient(0, 0, w, h, phase, 0.21 * brightness);
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = buildRepeatingGradient(0, 0, w, h, phase + 0.25, 0.62 * brightness);
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+  } else if (config.mode === "breathing") {
+    const breath = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
+    const col = interpolatePaletteColor(stops, phase);
+    ctx.fillStyle = hexWithAlpha(col, (0.06 + 0.17 * breath) * brightness);
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = hexWithAlpha(col, (0.35 + 0.52 * breath) * brightness);
+    ctx.lineWidth = 2.2 + 1.8 * breath;
+    ctx.stroke();
+  } else if (config.mode === "edge_neon_glow") {
+    ctx.strokeStyle = buildRepeatingGradient(0, 0, w, h, phase, 0.28 * brightness);
+    ctx.lineWidth = 8;
+    ctx.stroke();
+    ctx.strokeStyle = buildRepeatingGradient(0, 0, w, h, phase + 0.12, 0.85 * brightness);
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+  } else if (config.mode === "tap_wave") {
+    ctx.strokeStyle = hexWithAlpha(stops[0], 0.28 * brightness);
+    ctx.lineWidth = 2;
+    ctx.stroke();
+  } else {
+    // static_neo
+    ctx.fillStyle = buildRepeatingGradient(0, 0, w, 0, 0, 0.13 * brightness);
+    ctx.fillRect(0, 0, w, h);
+    ctx.strokeStyle = buildRepeatingGradient(0, 0, w, 0, 0, 0.72 * brightness);
+    ctx.lineWidth = 3;
+    ctx.stroke();
+  }
+
+  // Reactive Tap Animations
+  if (config.tapEffect !== "off") {
+    const durationMs = computeTapDurationMs(config.speedPercent);
+    const maxRadius = Math.hypot(w, h) * 0.42 * spreadRatio;
+
+    for (let i = 0; i < tapBuffer.events.length; i++) {
+      const tap = tapBuffer.events[i];
+      if (!tap.active) continue;
+      const elapsed = nowMs - tap.startMs;
+      if (elapsed < 0 || elapsed >= durationMs) {
+        tap.active = false;
+        continue;
+      }
+      const progress = elapsed / durationMs;
+      const easeOut = 1 - (1 - progress) * (1 - progress);
+      const fade = (1 - progress) * (1 - progress);
+      const color = interpolatePaletteColor(
+        stops,
+        (phase + i * 0.17 + progress * 0.25 * speedMult) % 1
+      );
+
+      const doBurst =
+        config.tapEffect === "neon_burst" ||
+        config.tapEffect === "wave_and_burst";
+      const doWave =
+        config.tapEffect === "radial_wave" ||
+        config.tapEffect === "wave_and_burst";
+      const doCross = config.tapEffect === "row_col_cross";
+
+      if (doBurst) {
+        const hw = Math.max(14, tap.width * 0.56);
+        const hh = Math.max(14, tap.height * 0.56);
+        const x = tap.cx - hw;
+        const y = tap.cy - hh;
+        const r = 10;
+        ctx.beginPath();
+        ctx.roundRect(x, y, hw * 2, hh * 2, r);
+        ctx.fillStyle = hexWithAlpha(color, 0.52 * fade * brightness);
+        ctx.fill();
+        ctx.strokeStyle = hexWithAlpha(color, 0.9 * fade * brightness);
+        ctx.lineWidth = 2.4;
+        ctx.stroke();
+      }
+
+      if (doWave) {
+        const startR = Math.max(10, Math.min(tap.width, tap.height) * 0.35);
+        const radius = startR + maxRadius * easeOut;
+
+        ctx.beginPath();
+        ctx.arc(tap.cx, tap.cy, radius * 0.78, 0, Math.PI * 2);
+        ctx.fillStyle = hexWithAlpha(color, 0.15 * fade * brightness);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(tap.cx, tap.cy, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = hexWithAlpha(color, 0.24 * fade * brightness);
+        ctx.lineWidth = 10 * (1 - progress * 0.5);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(tap.cx, tap.cy, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = hexWithAlpha(color, 0.85 * fade * brightness);
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        if (progress > 0.14) {
+          const innerP = (progress - 0.14) / 0.86;
+          const innerR = startR + maxRadius * 0.58 * innerP;
+          ctx.beginPath();
+          ctx.arc(tap.cx, tap.cy, innerR, 0, Math.PI * 2);
+          ctx.strokeStyle = hexWithAlpha(color, 0.5 * (1 - innerP) * brightness);
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        }
+      }
+
+      if (doCross) {
+        const rowHalf = Math.max(10, tap.height * 0.44);
+        const colHalf = Math.max(10, tap.width * 0.44);
+        const hExt = w * (0.25 + 0.85 * easeOut) * spreadRatio;
+        const vExt = h * (0.25 + 0.85 * easeOut) * spreadRatio;
+
+        ctx.fillStyle = hexWithAlpha(color, 0.46 * fade * brightness);
+        ctx.beginPath();
+        ctx.roundRect(tap.cx - hExt, tap.cy - rowHalf, hExt * 2, rowHalf * 2, 6);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.roundRect(tap.cx - colHalf, tap.cy - vExt, colHalf * 2, vExt * 2, 6);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(
+          tap.cx,
+          tap.cy,
+          Math.max(14, tap.height * 0.55) + 18 * easeOut,
+          0,
+          Math.PI * 2
+        );
+        ctx.strokeStyle = hexWithAlpha(color, 0.84 * fade * brightness);
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+      }
+    }
+  }
+
+  // Synchronized 2.5px Top Rounded Contour LED Bar
+  const contourOffset =
+    config.mode === "static_neo" || config.mode === "tap_wave" ? 0 : phase;
+  ctx.beginPath();
+  ctx.moveTo(1.5, topR);
+  ctx.quadraticCurveTo(1.5, 1.5, topR, 1.5);
+  ctx.lineTo(w - topR, 1.5);
+  ctx.quadraticCurveTo(w - 1.5, 1.5, w - 1.5, topR);
+  ctx.strokeStyle = buildRepeatingGradient(0, 0, w, 0, contourOffset, 0.88 * brightness);
+  ctx.lineWidth = 2.6;
+  ctx.lineCap = "round";
+  ctx.stroke();
+
+  ctx.restore();
+}
