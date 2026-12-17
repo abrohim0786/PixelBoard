@@ -66,7 +66,7 @@ public final class PixelBoardEmojiSuggester {
                 "happy|\uD83D\uDE0A smile|\uD83D\uDE0A joy|\uD83D\uDE04 excited|\uD83E\uDD29 amazing|\uD83E\uDD29 awesome|\uD83D\uDD25 ",
                 "sad|\uD83D\uDE22 cry|\uD83D\uDE2D crying|\uD83D\uDE2D angry|\uD83D\uDE20 mad|\uD83D\uDE21 scared|\uD83D\uDE28 shocked|\uD83D\uDE31 ",
                 "haha|\uD83D\uDE02 hahaha|\uD83D\uDE02 lol|\uD83D\uDE02 lmao|\uD83D\uDE02 rofl|\uD83E\uDD23 funny|\uD83D\uDE02 ",
-                "thanks|\uD83D\uDE4F thank you|\uD83D\uDE4F please|\uD83D\uDE4F sorry|\uD83D\uDE4F congrats|\uD83C\uDF89 congratulations|\uD83C\uDF89 ",
+                "thanks|\uD83D\uDE4F please|\uD83D\uDE4F sorry|\uD83D\uDE4F congrats|\uD83C\uDF89 congratulations|\uD83C\uDF89 ",
                 "good|\uD83D\uDC4D great|\uD83D\uDC4D ok|\uD83D\uDC4C okay|\uD83D\uDC4C yes|\u2705 no|\u274C perfect|\uD83D\uDC4C ",
                 "fire|\uD83D\uDD25 lit|\uD83D\uDD25 cool|\uD83D\uDE0E hot|\uD83E\uDD75 cold|\uD83E\uDD76 tired|\uD83D\uDE29 sleep|\uD83D\uDE34 sleepy|\uD83D\uDE34 ",
                 "party|\uD83C\uDF89 celebrate|\uD83E\uDD73 birthday|\uD83C\uDF82 cake|\uD83C\uDF70 gift|\uD83C\uDF81 crown|\uD83D\uDC51 ",
@@ -123,7 +123,7 @@ public final class PixelBoardEmojiSuggester {
         addAllTo(IT_MAP, "amore|\u2764\uFE0F grazie|\uD83D\uDE4F ciao|\uD83D\uDC4B fuoco|\uD83D\uDD25 caffe|\u2615 pizza|\uD83C\uDF55 ");
         addAllTo(TR_MAP, "ask|\u2764\uFE0F tesekkur|\uD83D\uDE4F merhaba|\uD83D\uDC4B ates|\uD83D\uDD25 kahve|\u2615 cay|\uD83C\uDF75 ");
         addAllTo(ID_MAP, "cinta|\u2764\uFE0F makasih|\uD83D\uDE4F halo|\uD83D\uDC4B api|\uD83D\uDD25 kopi|\u2615 ");
-        addAllTo(MS_MAP, "cinta|\u2764\uFE0F terima kasih|\uD83D\uDE4F makan|\uD83C\uDF7D\uFE0F kopi|\u2615 ");
+        addAllTo(MS_MAP, "cinta|\u2764\uFE0F makan|\uD83C\uDF7D\uFE0F kopi|\u2615 ");
         addAllTo(PL_MAP, "milosc|\u2764\uFE0F dzieki|\uD83D\uDE4F czesc|\uD83D\uDC4B ogien|\uD83D\uDD25 kawa|\u2615 ");
         addAllTo(NL_MAP, "liefde|\u2764\uFE0F bedankt|\uD83D\uDE4F hallo|\uD83D\uDC4B vuur|\uD83D\uDD25 koffie|\u2615 ");
         addAllTo(UK_MAP, "\u043B\u044E\u0431\u043E\u0432|\u2764\uFE0F \u0434\u044F\u043A\u0443\u044E|\uD83D\uDE4F \u043F\u0440\u0438\u0432\u0456\u0442|\uD83D\uDC4B \u0432\u043E\u0433\u043E\u043D\u044C|\uD83D\uDD25 \u043A\u0430\u0432\u0430|\u2615 ");
@@ -132,6 +132,10 @@ public final class PixelBoardEmojiSuggester {
         addAllTo(FA_MAP, "\u0639\u0634\u0642|\u2764\uFE0F \u0645\u0645\u0646\u0648\u0646|\uD83D\uDE4F \u0633\u0644\u0627\u0645|\uD83D\uDC4B \u0642\u0647\u0648\u0647|\u2615 ");
         addAllTo(UR_MAP, "\u067E\u06CC\u0627\u0631|\u2764\uFE0F \u0634\u06A9\u0631\u06CC\u06C1|\uD83D\uDE4F \u0686\u0627\u0626\u06D2|\u2615 ");
         addAllTo(FIL_MAP, "mahal|\u2764\uFE0F salamat|\uD83D\uDE4F kumusta|\uD83D\uDC4B kape|\u2615 ");
+
+        // Multi-word trigger phrases inserted directly so single-word whitespace splitting stays exact.
+        MAP.put("thank you", "\uD83D\uDE4F");
+        MS_MAP.put("terima kasih", "\uD83D\uDE4F");
     }
 
     private PixelBoardEmojiSuggester() {
@@ -146,7 +150,7 @@ public final class PixelBoardEmojiSuggester {
             if (group == null || group.isEmpty()) {
                 continue;
             }
-            String[] pairs = group.trim().split("\\s+(?=[^\\s|]+\\|)");
+            String[] pairs = group.trim().split("\\s+");
             for (int i = 0; i < pairs.length; i++) {
                 String pair = pairs[i];
                 int sep = pair.lastIndexOf('|');

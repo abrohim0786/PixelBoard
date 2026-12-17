@@ -79,25 +79,25 @@ public final class GboardNeoRgbRuntimeTest {
     public void longPressOverdriveIntensityRespects280MsHoldAndFadeOut() {
         Assert.assertEquals(
                 0f,
-                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(false, true, 1000L, 0L, 1500L),
+                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(false, true, 500L, -1L),
                 0.001f);
         Assert.assertEquals(
                 0f,
-                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(true, true, 1000L, 0L, 1279L),
+                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(true, true, 279L, -1L),
                 0.001f);
         Assert.assertTrue(
-                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(true, true, 1000L, 0L, 1370L) > 0.4f);
+                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(true, true, 370L, -1L) > 0.4f);
         Assert.assertEquals(
                 1f,
-                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(true, true, 1000L, 0L, 1600L),
+                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(true, true, 600L, -1L),
                 0.001f);
 
         // Smooth fade out over 320ms after release when held >= 280ms
         Assert.assertTrue(
-                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(true, false, 1000L, 1400L, 1500L) > 0.2f);
+                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(true, false, 400L, 100L) > 0.2f);
         Assert.assertEquals(
                 0f,
-                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(true, false, 1000L, 1400L, 1800L),
+                GboardNeoRgbRuntime.computeLongPressOverdriveIntensity(true, false, 400L, 400L),
                 0.001f);
     }
 
@@ -115,7 +115,7 @@ public final class GboardNeoRgbRuntimeTest {
 
         GboardNeoRgbRuntime.GestureEffectRingBuffer skewed =
                 new GboardNeoRgbRuntime.GestureEffectRingBuffer();
-        skewed.pushEffect(GboardNeoRgbRuntime.EFFECT_SELECT_ALL_SWEEP, 0f, 0f, 500f, 0f, 1005L);
+        skewed.pushEffect(GboardNeoRgbRuntime.EFFECT_SWIPE_SELECT_ALL_SWEEP, 0f, 0f, 500f, 0f, 1005L);
         Assert.assertEquals(1, skewed.countActive(1000L, 100));
     }
 
