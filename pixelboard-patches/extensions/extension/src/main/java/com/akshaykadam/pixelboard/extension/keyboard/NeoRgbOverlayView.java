@@ -19,6 +19,7 @@ import android.graphics.SweepGradient;
 import android.os.Build;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.util.DisplayMetrics;
 import android.view.Choreographer;
 import android.view.MotionEvent;
 import android.view.View;
@@ -134,6 +135,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         super(context);
         setClickable(false);
         setFocusable(false);
+        setFocusableInTouchMode(false);
         setEnabled(false);
         setWillNotDraw(false);
         setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -174,9 +176,35 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
     }
 
     @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        // Never request intrinsic size or alter parent keyboard container layout.
+        int w = MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.EXACTLY
+                ? MeasureSpec.getSize(widthMeasureSpec)
+                : 0;
+        int h = MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY
+                ? MeasureSpec.getSize(heightMeasureSpec)
+                : 0;
+        setMeasuredDimension(w, h);
+    }
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent event) {
+        // Strictly touch-transparent so typing, glide, and cursor gestures pass straight through.
+        return false;
+    }
+
+    @Override
     public boolean onTouchEvent(MotionEvent event) {
         // Strictly touch-transparent so typing, glide, and cursor gestures pass straight through.
         return false;
+    }
+
+    private boolean isOversizedForScreen(int heightPx) {
+        if (heightPx <= 0 || getResources() == null) {
+            return false;
+        }
+        DisplayMetrics dm = getResources().getDisplayMetrics();
+        return dm != null && dm.heightPixels > 0 && heightPx > (dm.heightPixels * 0.65f);
     }
 
     public void setForcePreviewActive(boolean forcePreviewActive) {
@@ -491,6 +519,11 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         if (w <= 0 || h <= 0) {
             return;
         }
+        if (isOversizedForScreen(h)) {
+            stopFrameLoop();
+            setVisibility(View.GONE);
+            return;
+        }
         boundsRect.set(0f, 0f, w, h);
         updateContourPaths(w, h);
         ensureShadersUpToDate(w, h);
@@ -708,7 +741,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         }
         int w = getWidth();
         int h = getHeight();
-        if (w <= 0 || h <= 0) {
+        if (w <= 0 || h <= 0 || isOversizedForScreen(h)) {
             return;
         }
         ensureShadersUpToDate(w, h);
@@ -722,11 +755,9 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
             canvas.clipPath(clipPath);
 
             if (enabled) {
-                if (oledBacking) {
-                    int oledAlpha = Math.round(255f * OLED_BACKING_BASE_ALPHA * (0.55f + 0.45f * brightness));
-                    oledPaint.setAlpha(Math.max(12, Math.min(90, oledAlpha)));
-                    canvas.drawRect(0f, 0f, w, h, oledPaint);
-                }
+                // Overlay renders above key views: keep oledPaint non-obscuring (alpha 0)
+                // so keycaps and legends remain 100% crisp and readable at all times.
+                oledPaint.setAlpha(0);
                 drawAmbientLayer(canvas, w, h, brightness);
                 if (!GboardNeoRgbSettings.TAP_OFF.equals(tapEffect)) {
                     drawTapEvents(canvas, w, h, brightness, nowMs);

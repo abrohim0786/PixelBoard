@@ -1,8 +1,21 @@
 package com.akshaykadam.pixelboard.extension.keyboard;
 
+import android.content.Context;
+import android.os.SystemClock;
+import android.util.DisplayMetrics;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
+
 import org.junit.Assert;
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 
+@RunWith(RobolectricTestRunner.class)
 public final class GboardNeoRgbRuntimeTest {
     @Test
     public void speedMultiplierMatchesSpeedPercentRange() {
@@ -128,5 +141,103 @@ public final class GboardNeoRgbRuntimeTest {
         GboardNeoRgbRuntime.onPopupView(null);
         GboardNeoRgbRuntime.onKeyboardTouchEvent(null, null);
         Assert.assertEquals(0xFF00E5FF, GboardNeoRgbRuntime.sampleStandardAccentColor(null));
+    }
+
+    @Test
+    public void isValidKeyboardOverlayHostRejectsInvalidAndOversizedContainers() {
+        Context context = RuntimeEnvironment.getApplication();
+        DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        int screenW = dm.widthPixels > 0 ? dm.widthPixels : 320;
+        int screenH = dm.heightPixels > 0 ? dm.heightPixels : 470;
+        float density = Math.max(1f, dm.density);
+        int validHeight = Math.round(Math.max(96f * density, screenH * 0.40f));
+        int oversizedHeight = Math.round(screenH * 0.80f);
+
+        Assert.assertFalse(GboardNeoRgbRuntime.isValidKeyboardOverlayHost(null));
+
+        LinearLayout linear = new LinearLayout(context);
+        linear.layout(0, 0, screenW, validHeight);
+        Assert.assertFalse(GboardNeoRgbRuntime.isValidKeyboardOverlayHost(linear));
+
+        FrameLayout contentFrame = new FrameLayout(context);
+        contentFrame.setId(android.R.id.content);
+        contentFrame.layout(0, 0, screenW, validHeight);
+        Assert.assertFalse(GboardNeoRgbRuntime.isValidKeyboardOverlayHost(contentFrame));
+
+        FrameLayout fullScreenFrame = new FrameLayout(context);
+        fullScreenFrame.layout(0, 0, screenW, oversizedHeight);
+        Assert.assertFalse(GboardNeoRgbRuntime.isValidKeyboardOverlayHost(fullScreenFrame));
+
+        FrameLayout zeroHeightFrame = new FrameLayout(context);
+        Assert.assertFalse(GboardNeoRgbRuntime.isValidKeyboardOverlayHost(zeroHeightFrame));
+
+        FrameLayout keyboardFrame = new FrameLayout(context);
+        keyboardFrame.layout(0, 0, screenW, validHeight);
+        Assert.assertTrue(GboardNeoRgbRuntime.isValidKeyboardOverlayHost(keyboardFrame));
+
+        RelativeLayout keyboardRelative = new RelativeLayout(context);
+        keyboardRelative.layout(0, 0, screenW, validHeight);
+        Assert.assertTrue(GboardNeoRgbRuntime.isValidKeyboardOverlayHost(keyboardRelative));
+    }
+
+    @Test
+    public void resolveOrSelfHealOverlaySelectsNearestBoundedKeyboardFrameLayout() {
+        Context context = RuntimeEnvironment.getApplication();
+        DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        int screenW = dm.widthPixels > 0 ? dm.widthPixels : 320;
+        int screenH = dm.heightPixels > 0 ? dm.heightPixels : 470;
+        float density = Math.max(1f, dm.density);
+        int validHeight = Math.round(Math.max(96f * density, screenH * 0.40f));
+        int keySize = Math.round(40f * density);
+
+        FrameLayout fullScreenRoot = new FrameLayout(context);
+        fullScreenRoot.setId(android.R.id.content);
+        fullScreenRoot.layout(0, 0, screenW, screenH);
+
+        LinearLayout outerLinear = new LinearLayout(context);
+        outerLinear.layout(0, 0, screenW, screenH);
+        fullScreenRoot.addView(outerLinear);
+
+        FrameLayout keyboardFrame = new FrameLayout(context);
+        keyboardFrame.layout(0, screenH - validHeight, screenW, screenH);
+        outerLinear.addView(keyboardFrame);
+
+        LinearLayout rowLinear = new LinearLayout(context);
+        rowLinear.layout(0, 0, screenW, keySize);
+        keyboardFrame.addView(rowLinear);
+
+        FrameLayout keyWrapper = new FrameLayout(context);
+        keyWrapper.layout(0, 0, keySize, keySize);
+        rowLinear.addView(keyWrapper);
+
+        View key = new View(context);
+        key.layout(0, 0, keySize, keySize);
+        keyWrapper.addView(key);
+
+        NeoRgbOverlayView resolved = GboardNeoRgbRuntime.resolveOrSelfHealOverlay(key);
+        Assert.assertNotNull(resolved);
+        Assert.assertSame(keyboardFrame, resolved.getParent());
+        Assert.assertEquals(1, fullScreenRoot.getChildCount());
+        Assert.assertFalse(resolved.isClickable());
+        Assert.assertFalse(resolved.isFocusable());
+
+        long now = SystemClock.uptimeMillis();
+        MotionEvent down = MotionEvent.obtain(now, now, MotionEvent.ACTION_DOWN, 10f, 10f, 0);
+        Assert.assertFalse(resolved.dispatchTouchEvent(down));
+        Assert.assertFalse(resolved.onTouchEvent(down));
+        down.recycle();
+
+        // Hierarchy without any valid bounded keyboard container must never attach to full-screen root.
+        FrameLayout orphanRoot = new FrameLayout(context);
+        orphanRoot.layout(0, 0, screenW, screenH);
+        LinearLayout orphanLinear = new LinearLayout(context);
+        orphanLinear.layout(0, 0, screenW, validHeight);
+        orphanRoot.addView(orphanLinear);
+        View orphanKey = new View(context);
+        orphanKey.layout(0, 0, keySize, keySize);
+        orphanLinear.addView(orphanKey);
+
+        Assert.assertNull(GboardNeoRgbRuntime.resolveOrSelfHealOverlay(orphanKey));
+        Assert.assertEquals(1, orphanRoot.getChildCount());
     }
 }

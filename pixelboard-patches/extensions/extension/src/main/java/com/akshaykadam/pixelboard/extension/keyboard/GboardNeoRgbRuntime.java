@@ -17,12 +17,15 @@ import android.graphics.PixelFormat;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
+import android.util.DisplayMetrics;
 import android.util.Log;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.RelativeLayout;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
@@ -95,7 +98,11 @@ public final class GboardNeoRgbRuntime {
                 detachOverlayIfPresent(view);
                 return;
             }
-            view.post(() -> attachOrUpdateOverlaySafely(view));
+            view.post(() -> {
+                if (view.isAttachedToWindow()) {
+                    attachOrUpdateOverlaySafely(view);
+                }
+            });
         } catch (Throwable throwable) {
             Log.w(TAG, "[neo-rgb] onKeyboardView failed", throwable);
         }
@@ -288,23 +295,119 @@ public final class GboardNeoRgbRuntime {
         }
     }
 
+    /**
+     * Strict validation for containers eligible to host {@link NeoRgbOverlayView}:
+     * rejects {@link LinearLayout}, {@code android.R.id.content}, window/decor classes,
+     * zero-height views, and oversized containers exceeding 65% of display height.
+     */
+    public static boolean isValidKeyboardOverlayHost(ViewGroup group) {
+        if (group == null) {
+            return false;
+        }
+        if (group instanceof LinearLayout) {
+            return false;
+        }
+        if (group.getId() == android.R.id.content) {
+            return false;
+        }
+        String className = group.getClass().getName();
+        String simpleName = group.getClass().getSimpleName();
+        if (className.contains("DecorView")
+                || className.contains("InputMethod")
+                || className.contains("Window")
+                || className.contains("ActionBarOverlay")) {
+            return false;
+        }
+        boolean overlayCapable = (group instanceof FrameLayout)
+                || (group instanceof RelativeLayout)
+                || "SoftKeyboardView".equals(simpleName)
+                || className.endsWith(".SoftKeyboardView");
+        if (!overlayCapable) {
+            return false;
+        }
+        int height = group.getHeight();
+        if (height <= 0) {
+            return false;
+        }
+        Context context = group.getContext();
+        if (context == null
+                || context.getResources() == null
+                || context.getResources().getDisplayMetrics() == null) {
+            return false;
+        }
+        int displayHeight = context.getResources().getDisplayMetrics().heightPixels;
+        if (displayHeight > 0 && height > (displayHeight * 0.65f)) {
+            return false;
+        }
+        return true;
+    }
+
+    static boolean hasKeyboardDimensions(ViewGroup group) {
+        if (group == null) {
+            return false;
+        }
+        Context context = group.getContext();
+        if (context == null
+                || context.getResources() == null
+                || context.getResources().getDisplayMetrics() == null) {
+            return false;
+        }
+        DisplayMetrics dm = context.getResources().getDisplayMetrics();
+        float density = Math.max(1f, dm.density);
+        int h = group.getHeight();
+        int w = group.getWidth();
+        float minHeightPx = 80f * density;
+        float maxHeightPx = dm.heightPixels > 0 ? (dm.heightPixels * 0.65f) : Float.MAX_VALUE;
+        float minWidthPx = dm.widthPixels > 0 ? (dm.widthPixels * 0.5f) : 0f;
+        return h >= minHeightPx && h <= maxHeightPx && w >= minWidthPx;
+    }
+
+    private static void detachInvalidOverlay(ViewGroup host) {
+        if (host == null) {
+            return;
+        }
+        NeoRgbOverlayView existing = findExistingOverlay(host);
+        if (existing != null) {
+            existing.clearTaps();
+            existing.setVisibility(View.GONE);
+            host.removeView(existing);
+        }
+        overlaysByHost.remove(host);
+    }
+
+    private static ViewGroup.LayoutParams createOverlayLayoutParams(ViewGroup host) {
+        if (host instanceof FrameLayout) {
+            return new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+        if (host instanceof RelativeLayout) {
+            return new RelativeLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+        }
+        return new ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT);
+    }
+
     private static void attachOrUpdateOverlaySafely(View view) {
         try {
-            if (view == null || !view.isAttachedToWindow()) {
+            if (view == null) {
                 return;
             }
+            if (view instanceof ViewGroup && !isValidKeyboardOverlayHost((ViewGroup) view)) {
+                detachInvalidOverlay((ViewGroup) view);
+            }
             ViewGroup host = findKeyboardContainerHost(view);
-            if (host == null) {
+            if (host == null || !isValidKeyboardOverlayHost(host)) {
                 return;
             }
             NeoRgbOverlayView overlay = findExistingOverlay(host);
             if (overlay == null) {
                 overlay = new NeoRgbOverlayView(host.getContext());
                 overlay.setId(OVERLAY_TAG);
-                ViewGroup.LayoutParams lp = new ViewGroup.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.MATCH_PARENT);
-                host.addView(overlay, lp);
+                host.addView(overlay, createOverlayLayoutParams(host));
             } else {
                 overlay.reloadConfigurationFromPreferences();
             }
@@ -314,62 +417,74 @@ public final class GboardNeoRgbRuntime {
         }
     }
 
-    private static NeoRgbOverlayView resolveOrSelfHealOverlay(View key) {
-        // Walk up the hierarchy looking for an existing tracked overlay or attachable root container
-        ViewGroup bestContainer = null;
+    static NeoRgbOverlayView resolveOrSelfHealOverlay(View key) {
+        if (key == null) {
+            return null;
+        }
+        // Stop at the FIRST (lowest) ancestor passing strict host and keyboard dimension checks.
         ViewParent parent = key.getParent();
         while (parent instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) parent;
+            if (!isValidKeyboardOverlayHost(group)) {
+                detachInvalidOverlay(group);
+                parent = group.getParent();
+                continue;
+            }
+            if (!hasKeyboardDimensions(group)) {
+                parent = group.getParent();
+                continue;
+            }
             WeakReference<NeoRgbOverlayView> ref = overlaysByHost.get(group);
-            if (ref != null && ref.get() != null && ref.get().isAttachedToWindow()) {
-                return ref.get();
+            NeoRgbOverlayView tracked = ref == null ? null : ref.get();
+            if (tracked != null && tracked.getParent() == group) {
+                return tracked;
             }
             NeoRgbOverlayView childOverlay = findExistingOverlay(group);
             if (childOverlay != null) {
                 overlaysByHost.put(group, new WeakReference<NeoRgbOverlayView>(childOverlay));
                 return childOverlay;
             }
-            if (group instanceof FrameLayout || "SoftKeyboardView".equals(group.getClass().getSimpleName())) {
-                bestContainer = group;
-                if (group.getClass().getName().endsWith(".SoftKeyboardView")) {
-                    break;
-                }
-            }
-            parent = group.getParent();
-        }
-        if (bestContainer == null) {
-            bestContainer = findKeyboardContainerHost(key.getRootView());
-        }
-        if (bestContainer != null) {
-            attachOrUpdateOverlaySafely(bestContainer);
-            WeakReference<NeoRgbOverlayView> ref = overlaysByHost.get(bestContainer);
-            return ref == null ? findExistingOverlay(bestContainer) : ref.get();
+            attachOrUpdateOverlaySafely(group);
+            WeakReference<NeoRgbOverlayView> createdRef = overlaysByHost.get(group);
+            return createdRef != null ? createdRef.get() : findExistingOverlay(group);
         }
         return null;
     }
 
     private static NeoRgbOverlayView resolveOverlayForKeyboardTouch(View keyboardView, MotionEvent event) {
-        WeakReference<NeoRgbOverlayView> ref = overlaysByHost.get(keyboardView);
-        NeoRgbOverlayView tracked = ref == null ? null : ref.get();
-        if (tracked != null && tracked.isAttachedToWindow()) {
-            return tracked;
+        if (!(keyboardView instanceof ViewGroup)) {
+            return null;
         }
-        if (keyboardView instanceof ViewGroup) {
-            NeoRgbOverlayView existing = findExistingOverlay((ViewGroup) keyboardView);
-            if (existing != null && existing.isAttachedToWindow()) {
-                overlaysByHost.put(keyboardView, new WeakReference<NeoRgbOverlayView>(existing));
-                return existing;
+        ViewGroup candidateGroup = (ViewGroup) keyboardView;
+        WeakReference<NeoRgbOverlayView> ref = overlaysByHost.get(candidateGroup);
+        NeoRgbOverlayView tracked = ref == null ? null : ref.get();
+        if (tracked != null) {
+            ViewParent p = tracked.getParent();
+            if (p instanceof ViewGroup && !isValidKeyboardOverlayHost((ViewGroup) p)) {
+                detachInvalidOverlay((ViewGroup) p);
+                tracked = null;
+            } else if (tracked.isAttachedToWindow()) {
+                return tracked;
             }
+        }
+        ViewGroup validHost = findKeyboardContainerHost(candidateGroup);
+        if (validHost == null || !isValidKeyboardOverlayHost(validHost)) {
+            if (!isValidKeyboardOverlayHost(candidateGroup)) {
+                detachInvalidOverlay(candidateGroup);
+            }
+            return null;
+        }
+        NeoRgbOverlayView existing = findExistingOverlay(validHost);
+        if (existing != null && existing.isAttachedToWindow()) {
+            overlaysByHost.put(validHost, new WeakReference<NeoRgbOverlayView>(existing));
+            return existing;
         }
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
-            if (keyboardView.isAttachedToWindow()) {
-                attachOrUpdateOverlaySafely(keyboardView);
-                ViewGroup host = findKeyboardContainerHost(keyboardView);
-                if (host != null) {
-                    WeakReference<NeoRgbOverlayView> createdRef = overlaysByHost.get(host);
-                    return createdRef == null ? findExistingOverlay(host) : createdRef.get();
-                }
+            if (validHost.isAttachedToWindow()) {
+                attachOrUpdateOverlaySafely(validHost);
+                WeakReference<NeoRgbOverlayView> createdRef = overlaysByHost.get(validHost);
+                return createdRef == null ? findExistingOverlay(validHost) : createdRef.get();
             }
         }
         return null;
@@ -427,25 +542,24 @@ public final class GboardNeoRgbRuntime {
         return null;
     }
 
-    private static ViewGroup findKeyboardContainerHost(View candidate) {
-        if (candidate == null) {
+    static ViewGroup findKeyboardContainerHost(View candidate) {
+        if (!(candidate instanceof ViewGroup)) {
             return null;
         }
-        if (candidate instanceof ViewGroup) {
-            ViewGroup group = (ViewGroup) candidate;
-            if (group.getClass().getName().endsWith(".SoftKeyboardView")) {
-                return group;
-            }
-            for (int i = 0; i < group.getChildCount(); i++) {
-                View child = group.getChildAt(i);
-                if (child.getVisibility() == View.VISIBLE && child.getClass().getName().endsWith(".SoftKeyboardView")) {
-                    return (ViewGroup) child;
-                }
-            }
+        ViewGroup group = (ViewGroup) candidate;
+        if (isValidKeyboardOverlayHost(group)) {
             return group;
         }
-        View root = candidate.getRootView();
-        return root instanceof ViewGroup ? (ViewGroup) root : null;
+        for (int i = 0; i < group.getChildCount(); i++) {
+            View child = group.getChildAt(i);
+            if (child instanceof ViewGroup
+                    && child.getVisibility() == View.VISIBLE
+                    && child.getClass().getName().endsWith(".SoftKeyboardView")
+                    && isValidKeyboardOverlayHost((ViewGroup) child)) {
+                return (ViewGroup) child;
+            }
+        }
+        return null;
     }
 
     private static NeoRgbOverlayView findExistingOverlay(ViewGroup container) {
@@ -459,6 +573,9 @@ public final class GboardNeoRgbRuntime {
     }
 
     private static void detachOverlayIfPresent(View view) {
+        if (view instanceof ViewGroup && !isValidKeyboardOverlayHost((ViewGroup) view)) {
+            detachInvalidOverlay((ViewGroup) view);
+        }
         ViewGroup host = findKeyboardContainerHost(view);
         if (host == null) {
             return;
