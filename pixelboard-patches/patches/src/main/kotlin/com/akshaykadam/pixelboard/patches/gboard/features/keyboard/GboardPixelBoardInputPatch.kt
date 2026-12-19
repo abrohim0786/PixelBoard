@@ -120,7 +120,7 @@ private fun BytecodePatchContext.hookInputMethodServices(
                 method.returnType == "V"
             ) {
                 if (instructions.none { it.isMethodReference(startInputAbiRef) }) {
-                    method.addInstructions(0, RuntimeCallEmitter.invoke(startInputCall, "p0, p1"))
+                    method.addInstructions(0, RuntimeCallEmitter.invoke(startInputCall, "p0 .. p1"))
                 }
             } else if (method.name == "onFinishInput" &&
                 method.parameterTypes.isEmpty() &&
@@ -154,8 +154,15 @@ private fun BytecodePatchContext.hookInputConnectionCommitText(
                     val regIc = formatMethodRegister(regs[0], method)
                     val regText = formatMethodRegister(regs[1], method)
                     val regCursor = formatMethodRegister(regs[2], method)
+                    val registerExpr = when {
+                        regs.all { it <= 15 } -> "$regIc, $regText, $regCursor"
+                        regs[1] == regs[0] + 1 &&
+                            regs[2] == regs[1] + 1 &&
+                            regIc.first() == regCursor.first() -> "$regIc .. $regCursor"
+                        else -> continue
+                    }
                     val emitted = runCatching {
-                        RuntimeCallEmitter.invoke(call, "$regIc, $regText, $regCursor")
+                        RuntimeCallEmitter.invoke(call, registerExpr)
                     }.getOrNull()
                     if (emitted != null) {
                         replacements.add(index to emitted)
