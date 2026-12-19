@@ -87,6 +87,9 @@ import com.akshaykadam.pixelboard.extension.keyboard.GboardNeoRgbRuntime;
 import com.akshaykadam.pixelboard.extension.keyboard.GboardNeoRgbSettings;
 import com.akshaykadam.pixelboard.extension.keyboard.GboardNeoRgbSettingsFeature;
 import com.akshaykadam.pixelboard.extension.keyboard.NeoRgbOverlayView;
+import com.akshaykadam.pixelboard.extension.keyboard.PixelBoardGesturesRuntime;
+import com.akshaykadam.pixelboard.extension.keyboard.PixelBoardGesturesSettingsFeature;
+import com.akshaykadam.pixelboard.extension.keyboard.PixelBoardUnicodeFonts;
 import com.akshaykadam.pixelboard.extension.rambler.GboardRamblerSettings;
 import com.akshaykadam.pixelboard.extension.writingtools.GboardAiWritingToolsSettings;
 import java.io.File;
@@ -3148,6 +3151,9 @@ public final class GboardPatchesSettingsActivity extends Activity
             GboardUndoSettings.ensureDefaults(context, patchesPrefs);
             GboardExpressiveLookSettings.ensureDefaults(patchesPrefs);
             GboardNeoRgbSettings.ensureDefaults(patchesPrefs);
+            PixelBoardGesturesRuntime.ensureDefaults(patchesPrefs);
+            PixelBoardUnicodeFonts.ensureDefaults(patchesPrefs);
+            PixelBoardGesturesRuntime.syncToGboardPreferences(context, patchesPrefs);
         }
 
         boolean aiWritingToolsEnabled = writingPrefs == null
@@ -3168,6 +3174,8 @@ public final class GboardPatchesSettingsActivity extends Activity
                 : GboardNeoRgbSettings.readSpeedPercent(patchesPrefs);
         boolean frequentEmojisEnabled = patchesPrefs != null
                 && GboardEmojiSettings.readFrequentEmojisEnabled(patchesPrefs);
+        String gesturesBadge = PixelBoardGesturesSettingsFeature.formatHomeSummaryBadge(
+                context, patchesPrefs);
 
         List<GboardPatchesSettingsContract.Row> writingToolsRows =
                 new ArrayList<GboardPatchesSettingsContract.Row>();
@@ -3252,6 +3260,13 @@ public final class GboardPatchesSettingsActivity extends Activity
                 neoRgbEnabled ? GboardNeoRgbSettings.formatSpeedMultiplier(neoRgbSpeedPercent) : null,
                 true,
                 this::openNeoRgbSettingsFeature));
+
+        uiRows.add(new GboardPatchesSettingsContract.NavigationRow(
+                GboardSettingsText.get(context, R.string.gboard_patches_gestures_title),
+                GboardSettingsText.get(context, R.string.gboard_patches_gestures_summary),
+                gesturesBadge,
+                true,
+                this::openGesturesSettingsFeature));
 
         uiRows.add(new GboardPatchesSettingsContract.ToggleRow(
                 GboardSettingsText.get(context, R.string.gboard_patches_frequently_used_emojis_title),
@@ -3644,6 +3659,18 @@ public final class GboardPatchesSettingsActivity extends Activity
             }
         }
         openFeature(new GboardNeoRgbSettingsFeature(this));
+    }
+
+    private void openGesturesSettingsFeature() {
+        if (features != null) {
+            for (GboardPatchesSettingsContract.Feature feature : features) {
+                if (feature instanceof PixelBoardGesturesSettingsFeature) {
+                    openFeature(feature);
+                    return;
+                }
+            }
+        }
+        openFeature(new PixelBoardGesturesSettingsFeature(this));
     }
 
     private View createSliderRow(GboardPatchesSettingsContract.SliderRow rowModel) {

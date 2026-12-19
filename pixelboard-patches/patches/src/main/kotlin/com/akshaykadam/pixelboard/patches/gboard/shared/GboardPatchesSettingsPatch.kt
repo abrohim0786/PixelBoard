@@ -37,6 +37,7 @@ import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardKeyboar
 import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardKeyboardHapticPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardKeyboardSelectionCapsPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardKeyboardPopupGuardPatch
+import com.akshaykadam.pixelboard.patches.gboard.features.keyboard.gboardPixelBoardInputPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.launchericon.gboardLauncherIconVisibilityPatch
 import com.akshaykadam.pixelboard.patches.gboard.features.language.gboardLanguageCycleDedupePatch
 import com.akshaykadam.pixelboard.patches.gboard.features.phenotype.gboardPhenotypeBaselinePatch
@@ -78,6 +79,7 @@ internal val gboardPatchesSettingsPatch = resourcePatch(
         gboardTranslateLimitPatch,
         gboardCustomThemePatch,
         gboardUndoUnlimitedPatch,
+        gboardPixelBoardInputPatch,
     )
 
     finalize {

@@ -3341,4 +3341,8 @@
         <translation locale="en">Bubble</translation>
         <translation locale="hi">बबल</translation>
     </string>
+    <string name="gboard_patches_gestures_badge">
+        <translation locale="en">%1$s · %2$d/6</translation>
+        <translation locale="hi">%1$s · %2$d/6</translation>
+    </string>
 </settings-text>

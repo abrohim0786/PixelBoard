@@ -2,6 +2,14 @@ package com.akshaykadam.pixelboard.extension.keyboard;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.text.Editable;
+import android.text.InputType;
+import android.text.Selection;
+import android.view.View;
+import android.view.inputmethod.BaseInputConnection;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.ExtractedText;
+import android.view.inputmethod.ExtractedTextRequest;
 
 import com.akshaykadam.pixelboard.extension.emoji.PixelBoardEmojiSuggester;
 import com.akshaykadam.pixelboard.extension.settings.GboardPatchesSettings;
@@ -14,6 +22,7 @@ import org.robolectric.RuntimeEnvironment;
 
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 
 @RunWith(RobolectricTestRunner.class)
@@ -125,5 +134,122 @@ public final class PixelBoardGesturesRuntimeTest {
         Assert.assertEquals("😊", PixelBoardEmojiSuggester.suggestForDraft("kemon acho bhalo", "en_in"));
         Assert.assertEquals("☕", PixelBoardEmojiSuggester.suggestForDraft("एक कप चाय", "hi"));
         Assert.assertEquals("☕", PixelBoardEmojiSuggester.suggestFor("café", "es"));
+    }
+
+    @Test
+    public void commitsStyledUnicodeFontsSafelyAndHandlesLiveInputConnectionGestures() {
+        Context context = RuntimeEnvironment.getApplication();
+        SharedPreferences prefs = GboardPatchesSettings.preferences(context);
+        prefs.edit().clear().commit();
+        PixelBoardGesturesRuntime.invalidateCache();
+        PixelBoardUnicodeFonts.invalidateCache();
+
+        try {
+            PixelBoardUnicodeFonts.writeStyle(prefs, PixelBoardUnicodeFonts.STYLE_BOLD);
+            TestEditableInputConnection ic = new TestEditableInputConnection(context);
+            EditorInfo normalEditor = new EditorInfo();
+            normalEditor.inputType = InputType.TYPE_CLASS_TEXT;
+            PixelBoardGesturesRuntime.bindInputConnectionForTest(ic, normalEditor);
+
+            // Commit text applies Bold Unicode style in normal fields
+            Assert.assertTrue(PixelBoardGesturesRuntime.commitTextWithStylishFont(ic, "hello world", 1));
+            String expectedBold = PixelBoardUnicodeFonts.transform("hello world", PixelBoardUnicodeFonts.STYLE_BOLD);
+            Assert.assertEquals(expectedBold, ic.getEditable().toString());
+
+            // Swipe Delete Word deletes entire Bold Unicode word (UTF-16 surrogate pairs) cleanly
+            Assert.assertTrue(PixelBoardGesturesRuntime.performDeleteWord(ic));
+            String expectedAfterDelete = PixelBoardUnicodeFonts.transform("hello ", PixelBoardUnicodeFonts.STYLE_BOLD);
+            Assert.assertEquals(expectedAfterDelete, ic.getEditable().toString());
+
+            // Password field bypasses Stylish Unicode Font transformation
+            EditorInfo passwordEditor = new EditorInfo();
+            passwordEditor.inputType = InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD;
+            PixelBoardGesturesRuntime.bindInputConnectionForTest(ic, passwordEditor);
+            Assert.assertTrue(PixelBoardGesturesRuntime.commitTextWithStylishFont(ic, "Pass99", 1));
+            Assert.assertTrue(ic.getEditable().toString().endsWith("Pass99"));
+
+            // Move cursor backward & forward across surrogate pairs without splitting UTF-16 pairs
+            int beforeMoveEnd = Selection.getSelectionEnd(ic.getEditable());
+            Assert.assertTrue(PixelBoardGesturesRuntime.moveCursorBySteps(ic, -3));
+            Assert.assertEquals(beforeMoveEnd - 3, Selection.getSelectionEnd(ic.getEditable()));
+            Assert.assertTrue(PixelBoardGesturesRuntime.moveCursorBySteps(ic, 2));
+            Assert.assertEquals(beforeMoveEnd - 1, Selection.getSelectionEnd(ic.getEditable()));
+
+            // Select All selects the entire editable buffer
+            Assert.assertTrue(PixelBoardGesturesRuntime.performSelectAll(ic));
+            Assert.assertEquals(0, Selection.getSelectionStart(ic.getEditable()));
+            Assert.assertEquals(ic.getEditable().length(), Selection.getSelectionEnd(ic.getEditable()));
+
+            // Swipe-Up Accept inserts candidate suggestion or contextual emoji cleanly
+            PixelBoardUnicodeFonts.resetToNormal(prefs);
+            PixelBoardGesturesRuntime.bindInputConnectionForTest(ic, normalEditor);
+            ic.getEditable().clear();
+            ic.commitText("hel", 1);
+            PixelBoardGesturesRuntime.updateLatestCandidates(Arrays.asList("hel", "hello", "help"));
+            Assert.assertTrue(PixelBoardGesturesRuntime.performAcceptSuggestion(ic, 1));
+            Assert.assertEquals("hello ", ic.getEditable().toString());
+
+            ic.getEditable().clear();
+            ic.commitText("coffee", 1);
+            PixelBoardGesturesRuntime.updateLatestCandidates(Collections.<String>emptyList());
+            Assert.assertTrue(PixelBoardGesturesRuntime.performAcceptSuggestion(ic, 2));
+            Assert.assertTrue(ic.getEditable().toString().contains("☕"));
+        } finally {
+            PixelBoardGesturesRuntime.onFinishInput();
+            PixelBoardUnicodeFonts.invalidateCache();
+            PixelBoardGesturesRuntime.invalidateCache();
+        }
+    }
+
+    @Test
+    public void syncsGestureTogglesIntoGboardPreferences() {
+        Context context = RuntimeEnvironment.getApplication();
+        SharedPreferences prefs = GboardPatchesSettings.preferences(context);
+        prefs.edit().clear().commit();
+        PixelBoardGesturesRuntime.invalidateCache();
+
+        PixelBoardGesturesRuntime.writeSpacebarCursor(prefs, false);
+        PixelBoardGesturesRuntime.writeSwipeDeleteWord(prefs, true);
+        PixelBoardGesturesRuntime.writeAutoEmojiSuggest(prefs, false);
+        PixelBoardGesturesRuntime.syncToGboardPreferences(context, prefs);
+
+        SharedPreferences gboardPrefs = context.getSharedPreferences(
+                context.getPackageName() + "_preferences", Context.MODE_PRIVATE);
+        Assert.assertFalse(gboardPrefs.getBoolean(PixelBoardGesturesRuntime.GBOARD_PREF_CURSOR_CONTROL, true));
+        Assert.assertTrue(gboardPrefs.getBoolean(PixelBoardGesturesRuntime.GBOARD_PREF_GESTURE_DELETE, false));
+        Assert.assertFalse(gboardPrefs.getBoolean(PixelBoardGesturesRuntime.GBOARD_PREF_EMOJI_SUGGESTION, true));
+    }
+
+    private static final class TestEditableInputConnection extends BaseInputConnection {
+        private final Editable editable;
+
+        TestEditableInputConnection(Context context) {
+            super(new View(context), true);
+            this.editable = Editable.Factory.getInstance().newEditable("");
+            Selection.setSelection(this.editable, 0);
+        }
+
+        @Override
+        public Editable getEditable() {
+            return editable;
+        }
+
+        @Override
+        public boolean performContextMenuAction(int id) {
+            if (id == android.R.id.selectAll) {
+                Selection.setSelection(editable, 0, editable.length());
+                return true;
+            }
+            return super.performContextMenuAction(id);
+        }
+
+        @Override
+        public ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
+            ExtractedText out = new ExtractedText();
+            out.text = editable.toString();
+            out.selectionStart = Selection.getSelectionStart(editable);
+            out.selectionEnd = Selection.getSelectionEnd(editable);
+            return out;
+        }
     }
 }

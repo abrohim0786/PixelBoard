@@ -26,11 +26,14 @@ import android.view.ViewParent;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.RelativeLayout;
+import android.widget.TextView;
 
 import java.lang.ref.WeakReference;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -94,7 +97,7 @@ public final class GboardNeoRgbRuntime {
             if (!GboardNeoRgbSettings.isEnabled(context)
                     && !GboardNeoRgbSettings.isSwipeTrailEnabled(context)
                     && !GboardNeoRgbSettings.isLongPressFullRgbEnabled(context)
-                    && !PixelBoardGesturesRuntime.isAnyGestureAnimationActive(context)) {
+                    && !PixelBoardGesturesRuntime.isAnyGestureOrOverlayFeatureActive(context)) {
                 detachOverlayIfPresent(view);
                 return;
             }
@@ -121,7 +124,7 @@ public final class GboardNeoRgbRuntime {
             if (!GboardNeoRgbSettings.isEnabled(context)
                     && !GboardNeoRgbSettings.isSwipeTrailEnabled(context)
                     && !GboardNeoRgbSettings.isLongPressFullRgbEnabled(context)
-                    && !PixelBoardGesturesRuntime.isAnyGestureAnimationActive(context)) {
+                    && !PixelBoardGesturesRuntime.isAnyGestureOrOverlayFeatureActive(context)) {
                 return;
             }
             NeoRgbOverlayView overlay = resolveOverlayForKeyboardTouch(keyboardView, event);
@@ -136,7 +139,7 @@ public final class GboardNeoRgbRuntime {
                 offsetX = tmpTouchLoc[0] - tmpHostLoc[0];
                 offsetY = tmpTouchLoc[1] - tmpHostLoc[1];
             }
-            overlay.onSwipeTouchEvent(event, offsetX, offsetY);
+            overlay.onSwipeTouchEvent(keyboardView, event, offsetX, offsetY);
         } catch (Throwable throwable) {
             Log.w(TAG, "[neo-rgb] onKeyboardTouchEvent failed", throwable);
         }
@@ -247,6 +250,30 @@ public final class GboardNeoRgbRuntime {
             }
             for (NeoRgbOverlayView view : active) {
                 view.post(view::reloadConfigurationFromPreferences);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Recomputes "Words above the letters" overlay pills on all currently active overlays.
+     */
+    public static void refreshWordOverlaysOnActiveViews() {
+        try {
+            if (overlaysByHost.isEmpty()) {
+                return;
+            }
+            List<NeoRgbOverlayView> active = new ArrayList<NeoRgbOverlayView>();
+            synchronized (overlaysByHost) {
+                for (WeakReference<NeoRgbOverlayView> ref : overlaysByHost.values()) {
+                    NeoRgbOverlayView view = ref == null ? null : ref.get();
+                    if (view != null) {
+                        active.add(view);
+                    }
+                }
+            }
+            for (NeoRgbOverlayView view : active) {
+                view.post(view::refreshWordOverlay);
             }
         } catch (Throwable ignored) {
         }
@@ -412,6 +439,7 @@ public final class GboardNeoRgbRuntime {
                 overlay.reloadConfigurationFromPreferences();
             }
             overlaysByHost.put(host, new WeakReference<NeoRgbOverlayView>(overlay));
+            overlay.post(overlay::refreshWordOverlay);
         } catch (Throwable throwable) {
             Log.w(TAG, "[neo-rgb] attachOrUpdateOverlaySafely failed", throwable);
         }
@@ -515,6 +543,336 @@ public final class GboardNeoRgbRuntime {
         } catch (Throwable ignored) {
         }
         return 0xFF00E5FF;
+    }
+
+    static boolean isDarkTheme(View root) {
+        try {
+            if (root == null) {
+                return true;
+            }
+            int keyboardBg = KeyboardThemeColors.extractKeyboardBackgroundColor(root);
+            return keyboardBg == 0 || KeyboardThemeColors.isDark(keyboardBg);
+        } catch (Throwable ignored) {
+            return true;
+        }
+    }
+
+    static final class TouchZoneInfo {
+        final PixelBoardGesturesRuntime.GestureOrigin origin;
+        final View hitView;
+
+        TouchZoneInfo(PixelBoardGesturesRuntime.GestureOrigin origin, View hitView) {
+            this.origin = origin;
+            this.hitView = hitView;
+        }
+    }
+
+    private static final class RawSlot {
+        final String label;
+        final float centerX;
+        final float centerY;
+        final float topY;
+
+        RawSlot(String label, float centerX, float centerY, float topY) {
+            this.label = label;
+            this.centerX = centerX;
+            this.centerY = centerY;
+            this.topY = topY;
+        }
+    }
+
+    static TouchZoneInfo resolveTouchZone(
+            View hostHint, NeoRgbOverlayView overlay, float overlayX, float overlayY) {
+        if (overlay == null) {
+            return null;
+        }
+        ViewGroup root = resolveKeyboardRoot(hostHint, overlay);
+        if (root == null) {
+            return new TouchZoneInfo(PixelBoardGesturesRuntime.GestureOrigin.KEY, null);
+        }
+        float targetX = overlayX;
+        float targetY = overlayY;
+        boolean useScreenCoords = overlay.isAttachedToWindow();
+        if (useScreenCoords) {
+            overlay.getLocationOnScreen(tmpHostLoc);
+            targetX = tmpHostLoc[0] + overlayX;
+            targetY = tmpHostLoc[1] + overlayY;
+        }
+
+        View hitLeaf = findDeepestHitView(root, targetX, targetY, useScreenCoords, overlay);
+        PixelBoardGesturesRuntime.GestureOrigin origin =
+                classifyOriginFromHierarchy(hitLeaf, root, overlay, overlayX, overlayY);
+        return new TouchZoneInfo(origin, hitLeaf);
+    }
+
+    static List<PixelBoardKeyWordOverlay.KeySlot> collectLetterKeySlots(
+            View hostHint, NeoRgbOverlayView overlay) {
+        if (overlay == null) {
+            return Collections.emptyList();
+        }
+        ViewGroup root = resolveKeyboardRoot(hostHint, overlay);
+        if (root == null || !overlay.isAttachedToWindow()) {
+            return Collections.emptyList();
+        }
+        int overlayW = overlay.getWidth();
+        int overlayH = overlay.getHeight();
+        if (overlayW <= 0 || overlayH <= 0) {
+            return Collections.emptyList();
+        }
+        overlay.getLocationOnScreen(tmpHostLoc);
+        List<RawSlot> rawSlots = new ArrayList<RawSlot>(32);
+        collectRawLetterSlots(root, overlay, tmpHostLoc[0], tmpHostLoc[1], overlayW, overlayH, rawSlots);
+        if (rawSlots.isEmpty()) {
+            return Collections.emptyList();
+        }
+
+        Collections.sort(rawSlots, new Comparator<RawSlot>() {
+            @Override
+            public int compare(RawSlot a, RawSlot b) {
+                return Float.compare(a.centerY, b.centerY);
+            }
+        });
+
+        float density = Math.max(1f, overlay.getResources().getDisplayMetrics().density);
+        float rowTolerancePx = 14f * density;
+        List<List<RawSlot>> rows = new ArrayList<List<RawSlot>>(6);
+        List<RawSlot> currentRow = new ArrayList<RawSlot>();
+        float anchorY = rawSlots.get(0).centerY;
+        for (int i = 0; i < rawSlots.size(); i++) {
+            RawSlot slot = rawSlots.get(i);
+            if (!currentRow.isEmpty() && Math.abs(slot.centerY - anchorY) > rowTolerancePx) {
+                rows.add(currentRow);
+                currentRow = new ArrayList<RawSlot>();
+                anchorY = slot.centerY;
+            }
+            currentRow.add(slot);
+        }
+        if (!currentRow.isEmpty()) {
+            rows.add(currentRow);
+        }
+
+        List<PixelBoardKeyWordOverlay.KeySlot> result =
+                new ArrayList<PixelBoardKeyWordOverlay.KeySlot>(rawSlots.size());
+        for (int r = 0; r < rows.size(); r++) {
+            List<RawSlot> rowSlots = rows.get(r);
+            Collections.sort(rowSlots, new Comparator<RawSlot>() {
+                @Override
+                public int compare(RawSlot a, RawSlot b) {
+                    return Float.compare(a.centerX, b.centerX);
+                }
+            });
+            for (int c = 0; c < rowSlots.size(); c++) {
+                RawSlot raw = rowSlots.get(c);
+                result.add(new PixelBoardKeyWordOverlay.KeySlot(
+                        raw.label, r, c, raw.centerX, raw.topY));
+            }
+        }
+        return result;
+    }
+
+    private static ViewGroup resolveKeyboardRoot(View hostHint, NeoRgbOverlayView overlay) {
+        if (hostHint instanceof ViewGroup) {
+            return (ViewGroup) hostHint;
+        }
+        if (overlay != null && overlay.getParent() instanceof ViewGroup) {
+            return (ViewGroup) overlay.getParent();
+        }
+        return null;
+    }
+
+    private static View findDeepestHitView(
+            ViewGroup parent, float targetX, float targetY, boolean useScreen, View exclude) {
+        for (int i = parent.getChildCount() - 1; i >= 0; i--) {
+            View child = parent.getChildAt(i);
+            if (child == null || child == exclude || child.getVisibility() != View.VISIBLE) {
+                continue;
+            }
+            int cw = child.getWidth();
+            int ch = child.getHeight();
+            if (cw <= 0 || ch <= 0) {
+                continue;
+            }
+            float left;
+            float top;
+            if (useScreen) {
+                child.getLocationOnScreen(tmpKeyLoc);
+                left = tmpKeyLoc[0];
+                top = tmpKeyLoc[1];
+            } else {
+                left = child.getLeft();
+                top = child.getTop();
+            }
+            if (targetX >= left && targetX <= left + cw && targetY >= top && targetY <= top + ch) {
+                if (child instanceof ViewGroup) {
+                    View deeper = findDeepestHitView(
+                            (ViewGroup) child,
+                            useScreen ? targetX : (targetX - left),
+                            useScreen ? targetY : (targetY - top),
+                            useScreen,
+                            exclude);
+                    if (deeper != null) {
+                        return deeper;
+                    }
+                }
+                return child;
+            }
+        }
+        return null;
+    }
+
+    private static PixelBoardGesturesRuntime.GestureOrigin classifyOriginFromHierarchy(
+            View hitView, ViewGroup root, NeoRgbOverlayView overlay, float overlayX, float overlayY) {
+        boolean singleLetterKey = false;
+        View cur = hitView;
+        int steps = 0;
+        while (cur != null && cur != root && steps < 8) {
+            String entry = safeEntryName(cur);
+            if (entry != null) {
+                String lowerEntry = entry.toLowerCase(Locale.US);
+                if (lowerEntry.contains("space")) {
+                    return PixelBoardGesturesRuntime.GestureOrigin.SPACE;
+                }
+                if (lowerEntry.contains("del") || lowerEntry.contains("backspace")) {
+                    return PixelBoardGesturesRuntime.GestureOrigin.BACKSPACE;
+                }
+            }
+            CharSequence desc = cur.getContentDescription();
+            if (desc != null && desc.length() > 0) {
+                String lowerDesc = desc.toString().toLowerCase(Locale.US);
+                if (lowerDesc.equals("space") || lowerDesc.contains("space key")) {
+                    return PixelBoardGesturesRuntime.GestureOrigin.SPACE;
+                }
+                if (lowerDesc.equals("delete") || lowerDesc.equals("backspace")) {
+                    return PixelBoardGesturesRuntime.GestureOrigin.BACKSPACE;
+                }
+                if (extractSingleAsciiLetter(desc) != null) {
+                    singleLetterKey = true;
+                }
+            }
+            if (cur instanceof TextView && extractSingleAsciiLetter(((TextView) cur).getText()) != null) {
+                singleLetterKey = true;
+            }
+            ViewParent p = cur.getParent();
+            cur = p instanceof View ? (View) p : null;
+            steps++;
+        }
+
+        if (!singleLetterKey && overlay != null) {
+            int w = overlay.getWidth();
+            int h = overlay.getHeight();
+            if (w > 0 && h > 0) {
+                if (overlayY >= h * 0.74f && overlayX >= w * 0.24f && overlayX <= w * 0.76f) {
+                    return PixelBoardGesturesRuntime.GestureOrigin.SPACE;
+                }
+                if (overlayY >= h * 0.48f && overlayY < h * 0.76f && overlayX >= w * 0.87f) {
+                    return PixelBoardGesturesRuntime.GestureOrigin.BACKSPACE;
+                }
+            }
+        }
+        return PixelBoardGesturesRuntime.GestureOrigin.KEY;
+    }
+
+    private static String safeEntryName(View view) {
+        if (view == null) {
+            return null;
+        }
+        int id = view.getId();
+        if (id == View.NO_ID || (id >>> 24) == 0x01) {
+            return null;
+        }
+        try {
+            return view.getResources().getResourceEntryName(id);
+        } catch (Resources.NotFoundException ignored) {
+            return null;
+        }
+    }
+
+    private static void collectRawLetterSlots(
+            View view, NeoRgbOverlayView exclude,
+            int overlayScreenX, int overlayScreenY,
+            int overlayW, int overlayH,
+            List<RawSlot> outSlots) {
+        if (view == null || view == exclude || view.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        int w = view.getWidth();
+        int h = view.getHeight();
+        if (w <= 0 || h <= 0) {
+            return;
+        }
+        boolean looksLikeSoftKey = view.getClass().getSimpleName().contains("SoftKey")
+                || view.getClass().getName().endsWith(".SoftKeyView")
+                || (view.isClickable() && w < overlayW * 0.25f && h < overlayH * 0.45f);
+        if (looksLikeSoftKey && w < overlayW * 0.28f && h < overlayH * 0.45f) {
+            String letter = findPrimaryLetterLabel(view);
+            if (letter != null) {
+                view.getLocationOnScreen(tmpKeyLoc);
+                float cx = (tmpKeyLoc[0] - overlayScreenX) + w * 0.5f;
+                float top = (tmpKeyLoc[1] - overlayScreenY);
+                float cy = top + h * 0.5f;
+                if (cx >= 0f && cx <= overlayW && cy >= 0f && cy <= overlayH) {
+                    outSlots.add(new RawSlot(letter, cx, cy, top));
+                }
+                return;
+            }
+        }
+        if (view instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) view;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                collectRawLetterSlots(
+                        group.getChildAt(i), exclude,
+                        overlayScreenX, overlayScreenY, overlayW, overlayH, outSlots);
+            }
+        }
+    }
+
+    private static String findPrimaryLetterLabel(View root) {
+        if (root instanceof TextView) {
+            return extractSingleAsciiLetter(((TextView) root).getText());
+        }
+        String bestLetter = null;
+        float bestSize = -1f;
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                View child = group.getChildAt(i);
+                if (child == null || child.getVisibility() != View.VISIBLE) {
+                    continue;
+                }
+                if (child instanceof TextView) {
+                    TextView tv = (TextView) child;
+                    String letter = extractSingleAsciiLetter(tv.getText());
+                    if (letter != null && tv.getTextSize() > bestSize) {
+                        bestSize = tv.getTextSize();
+                        bestLetter = letter;
+                    }
+                } else {
+                    String nested = findPrimaryLetterLabel(child);
+                    if (nested != null && bestLetter == null) {
+                        bestLetter = nested;
+                    }
+                }
+            }
+        }
+        if (bestLetter != null) {
+            return bestLetter;
+        }
+        return extractSingleAsciiLetter(root.getContentDescription());
+    }
+
+    private static String extractSingleAsciiLetter(CharSequence cs) {
+        if (cs == null) {
+            return null;
+        }
+        String trimmed = cs.toString().trim();
+        if (trimmed.length() != 1) {
+            return null;
+        }
+        char c = trimmed.charAt(0);
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) {
+            return String.valueOf(Character.toLowerCase(c));
+        }
+        return null;
     }
 
     private static View findShownViewByEntryName(View view, String entryName) {

@@ -105,6 +105,7 @@ public final class GboardCandidateEmojiRuntime {
      */
     public static List<?> reorderCandidatesForStrip(Object holderView, List<?> candidates) {
         if (candidates == null || candidates.isEmpty()) {
+            PixelBoardGesturesRuntime.updateLatestCandidates(Collections.<String>emptyList());
             return candidates;
         }
 
@@ -112,6 +113,7 @@ public final class GboardCandidateEmojiRuntime {
             protectDictionaryCandidates(holderView, candidates);
 
             if (candidates.size() < 2) {
+                PixelBoardGesturesRuntime.updateLatestCandidates(extractCandidateTexts(candidates));
                 return candidates;
             }
 
@@ -136,11 +138,13 @@ public final class GboardCandidateEmojiRuntime {
 
             Context viewContext = resolveViewContext(holderView);
             if (viewContext != null && !PixelBoardGesturesRuntime.isAutoEmojiSuggestEnabled(viewContext)) {
+                PixelBoardGesturesRuntime.updateLatestCandidates(extractCandidateTexts(candidates));
                 return candidates;
             }
 
             // Only reorder when there are both text candidates and at least one emoji candidate
             if (emojiCandidates.isEmpty() || textCandidates.isEmpty()) {
+                PixelBoardGesturesRuntime.updateLatestCandidates(extractCandidateTexts(candidates));
                 return candidates;
             }
 
@@ -186,10 +190,26 @@ public final class GboardCandidateEmojiRuntime {
             } catch (Throwable ignored) {
             }
 
+            PixelBoardGesturesRuntime.updateLatestCandidates(extractCandidateTexts(reordered));
             return reordered;
         } catch (Throwable ignored) {
+            PixelBoardGesturesRuntime.updateLatestCandidates(extractCandidateTexts(candidates));
             return candidates;
         }
+    }
+
+    static List<String> extractCandidateTexts(List<?> candidates) {
+        if (candidates == null || candidates.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<String> texts = new ArrayList<>(candidates.size());
+        for (int i = 0; i < candidates.size(); i++) {
+            CharSequence text = getCandidateText(candidates.get(i));
+            if (text != null && text.length() > 0) {
+                texts.add(text.toString());
+            }
+        }
+        return texts;
     }
 
     /**

@@ -48,6 +48,7 @@ public final class PixelBoardGesturesSettingsFeature implements GboardPatchesSet
         SharedPreferences prefs = context == null ? null : GboardPatchesSettings.preferences(context);
         PixelBoardGesturesRuntime.ensureDefaults(prefs);
         PixelBoardUnicodeFonts.ensureDefaults(prefs);
+        PixelBoardGesturesRuntime.syncToGboardPreferences(context, prefs);
 
         boolean swipeUpAccept = prefs == null
                 ? PixelBoardGesturesRuntime.DEFAULT_SWIPE_UP_ACCEPT
@@ -91,7 +92,11 @@ public final class PixelBoardGesturesSettingsFeature implements GboardPatchesSet
                         text(context, R.string.gboard_patches_gestures_words_above_summary),
                         true,
                         wordsAbove,
-                        value -> PixelBoardGesturesRuntime.writeWordsAboveLetters(prefs, value)),
+                        value -> {
+                            PixelBoardGesturesRuntime.writeWordsAboveLetters(prefs, value);
+                            GboardNeoRgbRuntime.refreshWordOverlaysOnActiveViews();
+                            GboardNeoRgbRuntime.refreshAttachedOverlays();
+                        }),
                 new GboardPatchesSettingsContract.ToggleRow(
                         text(context, R.string.gboard_patches_gestures_swipe_delete_title),
                         text(context, R.string.gboard_patches_gestures_swipe_delete_summary),
@@ -99,6 +104,7 @@ public final class PixelBoardGesturesSettingsFeature implements GboardPatchesSet
                         swipeDelete,
                         value -> {
                             PixelBoardGesturesRuntime.writeSwipeDeleteWord(prefs, value);
+                            PixelBoardGesturesRuntime.syncToGboardPreferences(context, prefs);
                             GboardNeoRgbRuntime.refreshAttachedOverlays();
                         }),
                 new GboardPatchesSettingsContract.ToggleRow(
@@ -115,13 +121,20 @@ public final class PixelBoardGesturesSettingsFeature implements GboardPatchesSet
                         text(context, R.string.gboard_patches_gestures_spacebar_cursor_summary),
                         true,
                         spacebarCursor,
-                        value -> PixelBoardGesturesRuntime.writeSpacebarCursor(prefs, value)),
+                        value -> {
+                            PixelBoardGesturesRuntime.writeSpacebarCursor(prefs, value);
+                            PixelBoardGesturesRuntime.syncToGboardPreferences(context, prefs);
+                            GboardNeoRgbRuntime.refreshAttachedOverlays();
+                        }),
                 new GboardPatchesSettingsContract.ToggleRow(
                         text(context, R.string.gboard_patches_gestures_auto_emoji_title),
                         text(context, R.string.gboard_patches_gestures_auto_emoji_summary),
                         true,
                         autoEmoji,
-                        value -> PixelBoardGesturesRuntime.writeAutoEmojiSuggest(prefs, value))
+                        value -> {
+                            PixelBoardGesturesRuntime.writeAutoEmojiSuggest(prefs, value);
+                            PixelBoardGesturesRuntime.syncToGboardPreferences(context, prefs);
+                        })
         );
 
         String sampleString = PixelBoardUnicodeFonts.transform("PixelBoard 123!", activeFont);
@@ -191,7 +204,17 @@ public final class PixelBoardGesturesSettingsFeature implements GboardPatchesSet
                 });
     }
 
-    static String fontLabel(Context context, String styleId) {
+    public static String formatHomeSummaryBadge(Context context, SharedPreferences prefs) {
+        String activeFont = PixelBoardUnicodeFonts.readStyle(prefs);
+        int enabledCount = PixelBoardGesturesRuntime.countEnabledGestures(prefs);
+        return GboardSettingsText.format(
+                context,
+                R.string.gboard_patches_gestures_badge,
+                fontLabel(context, activeFont),
+                enabledCount);
+    }
+
+    public static String fontLabel(Context context, String styleId) {
         if (PixelBoardUnicodeFonts.STYLE_BOLD.equals(styleId)) {
             return text(context, R.string.gboard_patches_font_bold);
         }

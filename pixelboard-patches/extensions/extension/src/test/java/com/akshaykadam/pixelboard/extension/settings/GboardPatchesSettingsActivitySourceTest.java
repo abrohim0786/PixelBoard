@@ -213,6 +213,21 @@ public final class GboardPatchesSettingsActivitySourceTest {
                 "scrollState.resetForDirectPath(resolvedPath.size() - 1)"));
     }
 
+    @Test
+    public void homeScreenExposesGesturesAndStylishFontsNavigation() throws Exception {
+        String source = readSource(
+                "src/main/java/com/akshaykadam/pixelboard/extension/settings/"
+                        + "GboardPatchesSettingsActivity.java");
+        String homeScreen = extractMethod(
+                source, "private GboardPatchesSettingsContract.Screen buildHomeScreen(");
+
+        Assert.assertTrue(homeScreen.contains("R.string.gboard_patches_gestures_title"));
+        Assert.assertTrue(homeScreen.contains("this::openGesturesSettingsFeature"));
+        Assert.assertTrue(homeScreen.contains("PixelBoardGesturesRuntime.syncToGboardPreferences"));
+        Assert.assertTrue(source.contains("private void openGesturesSettingsFeature()"));
+        Assert.assertTrue(source.contains("new PixelBoardGesturesSettingsFeature(this)"));
+    }
+
     private static String readSource(String path) throws Exception {
         return new String(Files.readAllBytes(Path.of(path)), StandardCharsets.UTF_8);
     }

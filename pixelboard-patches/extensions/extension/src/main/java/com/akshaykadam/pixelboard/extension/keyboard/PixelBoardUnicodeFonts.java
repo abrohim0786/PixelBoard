@@ -9,6 +9,8 @@ package com.akshaykadam.pixelboard.extension.keyboard;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.text.InputType;
+import android.view.inputmethod.EditorInfo;
 
 import com.akshaykadam.pixelboard.extension.settings.GboardPatchesSettings;
 
@@ -143,6 +145,59 @@ public final class PixelBoardUnicodeFonts {
 
     public static String samplePreview(String style) {
         return transform("PixelBoard", style);
+    }
+
+    /**
+     * Returns {@code true} for sensitive or structured input fields (passwords, emails, URIs,
+     * numeric, phone, and date/time fields) where Stylish Unicode Fonts must automatically
+     * bypass transformation so credentials and identifiers remain pure ASCII.
+     */
+    public static boolean shouldBypassForEditorInfo(EditorInfo editorInfo) {
+        if (editorInfo == null) {
+            return false;
+        }
+        int inputType = editorInfo.inputType;
+        if (inputType == InputType.TYPE_NULL) {
+            return false;
+        }
+        int inputClass = inputType & InputType.TYPE_MASK_CLASS;
+        if (inputClass == InputType.TYPE_CLASS_NUMBER
+                || inputClass == InputType.TYPE_CLASS_PHONE
+                || inputClass == InputType.TYPE_CLASS_DATETIME) {
+            return true;
+        }
+        if (inputClass == InputType.TYPE_CLASS_TEXT) {
+            int variation = inputType & InputType.TYPE_MASK_VARIATION;
+            return variation == InputType.TYPE_TEXT_VARIATION_PASSWORD
+                    || variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
+                    || variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD
+                    || variation == InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
+                    || variation == InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS
+                    || variation == InputType.TYPE_TEXT_VARIATION_URI;
+        }
+        return false;
+    }
+
+    /**
+     * Transforms {@code input} using the active Unicode font style when appropriate for the
+     * active editor, preserving original text and spans when Normal style or safety bypass applies.
+     */
+    public static CharSequence transformForEditor(
+            CharSequence input,
+            Context context,
+            EditorInfo editorInfo) {
+        if (input == null || input.length() == 0) {
+            return input;
+        }
+        if (shouldBypassForEditorInfo(editorInfo)) {
+            return input;
+        }
+        Context resolvedContext = context != null ? context : GboardPatchesSettings.resolveApplicationContext();
+        String activeStyle = getStyle(resolvedContext);
+        if (STYLE_NORMAL.equals(activeStyle)) {
+            return input;
+        }
+        return transform(input, activeStyle);
     }
 
     /**

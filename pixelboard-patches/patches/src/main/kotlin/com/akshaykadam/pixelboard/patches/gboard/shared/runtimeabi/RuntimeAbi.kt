@@ -73,6 +73,9 @@ internal enum class RuntimeCallId(internal val encodedAbi: String) {
     CUSTOM_THEME_ON_BIND_CARD("Lcom/akshaykadam/pixelboard/extension/themes/GboardCustomThemeRuntime;->onBindAddOrImportCard(Ljava/lang/Object;Landroid/view/View;)V"),
     CUSTOM_THEME_ON_IMPORT_CLICKED("Lcom/akshaykadam/pixelboard/extension/themes/GboardCustomThemeRuntime;->onImportTileClicked(Ljava/lang/Object;Ljava/lang/Object;)Z"),
     CUSTOM_THEME_SYNC_SECTION("Lcom/akshaykadam/pixelboard/extension/themes/GboardCustomThemeRuntime;->syncCustomThemeSection(Landroid/content/Context;Ljava/lang/Object;)V"),
+    GESTURES_RUNTIME_ON_START_INPUT_VIEW("Lcom/akshaykadam/pixelboard/extension/keyboard/PixelBoardGesturesRuntime;->onStartInputView(Ljava/lang/Object;Landroid/view/inputmethod/EditorInfo;)V"),
+    GESTURES_RUNTIME_ON_FINISH_INPUT("Lcom/akshaykadam/pixelboard/extension/keyboard/PixelBoardGesturesRuntime;->onFinishInput()V"),
+    GESTURES_RUNTIME_COMMIT_TEXT("Lcom/akshaykadam/pixelboard/extension/keyboard/PixelBoardGesturesRuntime;->commitTextWithStylishFont(Landroid/view/inputmethod/InputConnection;Ljava/lang/CharSequence;I)Z"),
 }
 
 internal data class RuntimeAbi(

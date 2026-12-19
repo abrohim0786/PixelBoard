@@ -83,4 +83,40 @@ public final class PixelBoardUnicodeFontsTest {
         Assert.assertEquals(PixelBoardUnicodeFonts.STYLE_NORMAL, PixelBoardUnicodeFonts.getStyle(context));
         Assert.assertFalse(PixelBoardUnicodeFonts.isStyledActive(context));
     }
+
+    @Test
+    public void bypassesSensitiveAndStructuredEditorInfoFieldsCleanly() {
+        Context context = RuntimeEnvironment.getApplication();
+        SharedPreferences prefs = GboardPatchesSettings.preferences(context);
+        prefs.edit().clear().commit();
+        PixelBoardUnicodeFonts.invalidateCache();
+        PixelBoardUnicodeFonts.writeStyle(prefs, PixelBoardUnicodeFonts.STYLE_BOLD);
+
+        int[] bypassInputTypes = new int[]{
+                android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD,
+                android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD,
+                android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
+                android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS,
+                android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS,
+                android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI,
+                android.text.InputType.TYPE_CLASS_NUMBER,
+                android.text.InputType.TYPE_CLASS_PHONE,
+                android.text.InputType.TYPE_CLASS_DATETIME
+        };
+
+        for (int type : bypassInputTypes) {
+            android.view.inputmethod.EditorInfo info = new android.view.inputmethod.EditorInfo();
+            info.inputType = type;
+            Assert.assertTrue(PixelBoardUnicodeFonts.shouldBypassForEditorInfo(info));
+            Assert.assertEquals("Secret123",
+                    PixelBoardUnicodeFonts.transformForEditor("Secret123", context, info).toString());
+        }
+
+        android.view.inputmethod.EditorInfo normalInfo = new android.view.inputmethod.EditorInfo();
+        normalInfo.inputType = android.text.InputType.TYPE_CLASS_TEXT;
+        Assert.assertFalse(PixelBoardUnicodeFonts.shouldBypassForEditorInfo(normalInfo));
+        Assert.assertEquals(
+                PixelBoardUnicodeFonts.transform("Hello", PixelBoardUnicodeFonts.STYLE_BOLD),
+                PixelBoardUnicodeFonts.transformForEditor("Hello", context, normalInfo).toString());
+    }
 }

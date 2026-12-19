@@ -9,15 +9,28 @@ package com.akshaykadam.pixelboard.extension.keyboard;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.inputmethodservice.InputMethodService;
+import android.os.Build;
+import android.os.SystemClock;
+import android.view.KeyEvent;
+import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.ExtractedText;
 import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 
+import com.akshaykadam.pixelboard.extension.emoji.GboardCandidateEmojiRuntime;
 import com.akshaykadam.pixelboard.extension.settings.GboardPatchesSettings;
 
+import java.lang.ref.WeakReference;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+
 /**
- * Preferences & pure gesture classification runtime for PixelBoard's
- * 6 core gestures & smart suggestions without interfering with Glide Typing.
+ * Preferences &amp; live gesture/IME execution runtime for PixelBoard's
+ * 6 core gestures, smart suggestions, and Stylish Unicode Fonts without
+ * interfering with Glide Typing.
  */
 public final class PixelBoardGesturesRuntime {
     public static final String PREF_SWIPE_UP_ACCEPT = "pref_pb_swipe_up_accept";
@@ -26,6 +39,12 @@ public final class PixelBoardGesturesRuntime {
     public static final String PREF_SWIPE_SELECT_ALL = "pref_pb_swipe_select_all";
     public static final String PREF_SPACEBAR_CURSOR = "pref_pb_spacebar_cursor";
     public static final String PREF_AUTO_EMOJI_SUGGEST = "pref_pb_auto_emoji_suggest";
+
+    public static final String GBOARD_PREF_CURSOR_CONTROL = "enable_gesture_cursor_control";
+    public static final String GBOARD_PREF_CURSOR_CONTROL_ALT = "pref_key_enable_gesture_cursor_control";
+    public static final String GBOARD_PREF_GESTURE_DELETE = "enable_gesture_delete";
+    public static final String GBOARD_PREF_GESTURE_DELETE_ALT = "pref_key_enable_gesture_delete";
+    public static final String GBOARD_PREF_EMOJI_SUGGESTION = "pref_key_enable_emoji_suggestion";
 
     public static final boolean DEFAULT_SWIPE_UP_ACCEPT = true;
     public static final boolean DEFAULT_WORDS_ABOVE_LETTERS = false;
@@ -80,6 +99,13 @@ public final class PixelBoardGesturesRuntime {
     private static volatile Boolean cachedSwipeSelectAll;
     private static volatile Boolean cachedSpacebarCursor;
     private static volatile Boolean cachedAutoEmojiSuggest;
+
+    private static volatile WeakReference<Object> activeImeServiceRef =
+            new WeakReference<Object>(null);
+    private static volatile WeakReference<InputConnection> activeInputConnectionRef =
+            new WeakReference<InputConnection>(null);
+    private static volatile EditorInfo activeEditorInfo;
+    private static volatile List<String> latestCandidates = Collections.emptyList();
 
     private PixelBoardGesturesRuntime() {
     }
@@ -180,6 +206,31 @@ public final class PixelBoardGesturesRuntime {
                 || isSpacebarCursorEnabled(context);
     }
 
+    public static boolean isAnyGestureOrOverlayFeatureActive(Context context) {
+        return isAnyGestureAnimationActive(context)
+                || isWordsAboveLettersEnabled(context);
+    }
+
+    public static int countEnabledGestures(SharedPreferences prefs) {
+        int count = 0;
+        if (prefs == null) {
+            if (DEFAULT_SWIPE_UP_ACCEPT) count++;
+            if (DEFAULT_WORDS_ABOVE_LETTERS) count++;
+            if (DEFAULT_SWIPE_DELETE_WORD) count++;
+            if (DEFAULT_SWIPE_SELECT_ALL) count++;
+            if (DEFAULT_SPACEBAR_CURSOR) count++;
+            if (DEFAULT_AUTO_EMOJI_SUGGEST) count++;
+            return count;
+        }
+        if (prefs.getBoolean(PREF_SWIPE_UP_ACCEPT, DEFAULT_SWIPE_UP_ACCEPT)) count++;
+        if (prefs.getBoolean(PREF_WORDS_ABOVE_LETTERS, DEFAULT_WORDS_ABOVE_LETTERS)) count++;
+        if (prefs.getBoolean(PREF_SWIPE_DELETE_WORD, DEFAULT_SWIPE_DELETE_WORD)) count++;
+        if (prefs.getBoolean(PREF_SWIPE_SELECT_ALL, DEFAULT_SWIPE_SELECT_ALL)) count++;
+        if (prefs.getBoolean(PREF_SPACEBAR_CURSOR, DEFAULT_SPACEBAR_CURSOR)) count++;
+        if (prefs.getBoolean(PREF_AUTO_EMOJI_SUGGEST, DEFAULT_AUTO_EMOJI_SUGGEST)) count++;
+        return count;
+    }
+
     public static boolean writeSwipeUpAccept(SharedPreferences preferences, boolean value) {
         boolean saved = writeBoolean(preferences, PREF_SWIPE_UP_ACCEPT, value);
         cachedSwipeUpAccept = Boolean.valueOf(value);
@@ -216,6 +267,66 @@ public final class PixelBoardGesturesRuntime {
         return saved;
     }
 
+    /**
+     * Synchronizes PixelBoard's Spacebar Cursor Control, Swipe Delete, and Auto Emoji
+     * toggles into Gboard's own default SharedPreferences (credential + device-protected
+     * storage when available) so native Gboard settings and PixelBoard stay aligned.
+     */
+    public static void syncToGboardPreferences(Context context, SharedPreferences pixelBoardPrefs) {
+        if (context == null) {
+            return;
+        }
+        try {
+            SharedPreferences source = pixelBoardPrefs != null
+                    ? pixelBoardPrefs
+                    : GboardPatchesSettings.preferences(context);
+            ensureDefaults(source);
+            boolean spacebarCursor = source.getBoolean(PREF_SPACEBAR_CURSOR, DEFAULT_SPACEBAR_CURSOR);
+            boolean swipeDelete = source.getBoolean(PREF_SWIPE_DELETE_WORD, DEFAULT_SWIPE_DELETE_WORD);
+            boolean autoEmoji = source.getBoolean(PREF_AUTO_EMOJI_SUGGEST, DEFAULT_AUTO_EMOJI_SUGGEST);
+
+            Context appContext = context.getApplicationContext() != null
+                    ? context.getApplicationContext()
+                    : context;
+            String prefsName = appContext.getPackageName() + "_preferences";
+            applySyncedGesturePrefs(
+                    appContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE),
+                    spacebarCursor, swipeDelete, autoEmoji);
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                try {
+                    if (!appContext.isDeviceProtectedStorage()) {
+                        Context deContext = appContext.createDeviceProtectedStorageContext();
+                        if (deContext != null) {
+                            applySyncedGesturePrefs(
+                                    deContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE),
+                                    spacebarCursor, swipeDelete, autoEmoji);
+                        }
+                    }
+                } catch (Throwable ignored) {
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private static void applySyncedGesturePrefs(
+            SharedPreferences gboardPrefs,
+            boolean spacebarCursor,
+            boolean swipeDelete,
+            boolean autoEmoji) {
+        if (gboardPrefs == null) {
+            return;
+        }
+        gboardPrefs.edit()
+                .putBoolean(GBOARD_PREF_CURSOR_CONTROL, spacebarCursor)
+                .putBoolean(GBOARD_PREF_CURSOR_CONTROL_ALT, spacebarCursor)
+                .putBoolean(GBOARD_PREF_GESTURE_DELETE, swipeDelete)
+                .putBoolean(GBOARD_PREF_GESTURE_DELETE_ALT, swipeDelete)
+                .putBoolean(GBOARD_PREF_EMOJI_SUGGESTION, autoEmoji)
+                .apply();
+    }
+
     private static boolean readBoolean(Context context, String key, boolean fallback) {
         if (context == null) {
             return fallback;
@@ -241,6 +352,172 @@ public final class PixelBoardGesturesRuntime {
                 isSwipeSelectAllEnabled(context),
                 isSpacebarCursorEnabled(context)
         );
+    }
+
+    // ---- Live IME lifecycle & Stylish Unicode Fonts InputConnection hooks ---
+
+    /**
+     * Hooked into Gboard's {@code InputMethodService#onStartInputView(EditorInfo, boolean)}
+     * and {@code onStartInput(EditorInfo, boolean)} to capture the live {@link InputConnection}
+     * and active {@link EditorInfo} for password/email/URI/number bypass checks.
+     */
+    public static void onStartInputView(Object imeService, EditorInfo editorInfo) {
+        try {
+            if (imeService != null) {
+                activeImeServiceRef = new WeakReference<Object>(imeService);
+                if (imeService instanceof InputMethodService) {
+                    InputMethodService service = (InputMethodService) imeService;
+                    InputConnection ic = service.getCurrentInputConnection();
+                    if (ic != null) {
+                        activeInputConnectionRef = new WeakReference<InputConnection>(ic);
+                    }
+                    Context ctx = service.getApplicationContext();
+                    if (ctx != null) {
+                        GboardPatchesSettings.ensureDefaults(ctx);
+                        SharedPreferences prefs = GboardPatchesSettings.preferences(ctx);
+                        ensureDefaults(prefs);
+                        PixelBoardUnicodeFonts.ensureDefaults(prefs);
+                    }
+                }
+            }
+            if (editorInfo != null) {
+                activeEditorInfo = editorInfo;
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Hooked into {@code InputMethodService#onFinishInput()}.
+     */
+    public static void onFinishInput() {
+        latestCandidates = Collections.emptyList();
+        activeEditorInfo = null;
+        activeInputConnectionRef = new WeakReference<InputConnection>(null);
+    }
+
+    public static void bindInputConnectionForTest(InputConnection ic, EditorInfo editorInfo) {
+        activeInputConnectionRef = new WeakReference<InputConnection>(ic);
+        activeEditorInfo = editorInfo;
+    }
+
+    public static InputConnection resolveActiveInputConnection() {
+        InputConnection ic = activeInputConnectionRef.get();
+        if (ic != null) {
+            return ic;
+        }
+        Object service = activeImeServiceRef.get();
+        if (service instanceof InputMethodService) {
+            try {
+                ic = ((InputMethodService) service).getCurrentInputConnection();
+                if (ic != null) {
+                    activeInputConnectionRef = new WeakReference<InputConnection>(ic);
+                    return ic;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    public static EditorInfo resolveActiveEditorInfo() {
+        EditorInfo info = activeEditorInfo;
+        if (info != null) {
+            return info;
+        }
+        Object service = activeImeServiceRef.get();
+        if (service instanceof InputMethodService) {
+            try {
+                info = ((InputMethodService) service).getCurrentInputEditorInfo();
+                if (info != null) {
+                    activeEditorInfo = info;
+                    return info;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Drop-in replacement wrapper for {@link InputConnection#commitText(CharSequence, int)}
+     * invoked from Gboard bytecode. Captures the active {@link InputConnection} and applies
+     * the active Stylish Unicode Font unless {@link PixelBoardUnicodeFonts#shouldBypassForEditorInfo}
+     * applies (passwords, emails, URIs, numbers, phone, date/time).
+     */
+    public static boolean commitTextWithStylishFont(
+            InputConnection ic,
+            CharSequence text,
+            int newCursorPosition) {
+        if (ic == null) {
+            return false;
+        }
+        activeInputConnectionRef = new WeakReference<InputConnection>(ic);
+        CharSequence transformed = text;
+        try {
+            transformed = PixelBoardUnicodeFonts.transformForEditor(
+                    text,
+                    GboardPatchesSettings.resolveApplicationContext(),
+                    resolveActiveEditorInfo());
+        } catch (Throwable ignored) {
+            transformed = text;
+        }
+        try {
+            boolean result = ic.commitText(transformed, newCursorPosition);
+            GboardNeoRgbRuntime.refreshWordOverlaysOnActiveViews();
+            return result;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static void updateLatestCandidates(List<String> candidates) {
+        if (candidates == null || candidates.isEmpty()) {
+            latestCandidates = Collections.emptyList();
+        } else {
+            List<String> copy = new ArrayList<String>(candidates.size());
+            for (int i = 0; i < candidates.size(); i++) {
+                String c = candidates.get(i);
+                if (c != null && !c.isEmpty()) {
+                    copy.add(c);
+                }
+            }
+            latestCandidates = Collections.unmodifiableList(copy);
+        }
+        GboardNeoRgbRuntime.refreshWordOverlaysOnActiveViews();
+    }
+
+    public static List<String> getLatestCandidates() {
+        return latestCandidates;
+    }
+
+    public static String extractCurrentTypedPrefix() {
+        return extractCurrentTypedPrefix(resolveActiveInputConnection());
+    }
+
+    public static String extractCurrentTypedPrefix(InputConnection ic) {
+        if (ic == null) {
+            return "";
+        }
+        try {
+            CharSequence before = ic.getTextBeforeCursor(48, 0);
+            if (before == null || before.length() == 0) {
+                return "";
+            }
+            int end = before.length();
+            int start = end;
+            while (start > 0) {
+                int cp = Character.codePointBefore(before, start);
+                if (Character.isLetter(cp) || cp == '\'') {
+                    start -= Character.charCount(cp);
+                } else {
+                    break;
+                }
+            }
+            return before.subSequence(start, end).toString();
+        } catch (Throwable ignored) {
+            return "";
+        }
     }
 
     /**
@@ -312,6 +589,10 @@ public final class PixelBoardGesturesRuntime {
         return GestureAction.NONE;
     }
 
+    public static boolean performSelectAll() {
+        return performSelectAll(resolveActiveInputConnection());
+    }
+
     /**
      * Safely triggers Select All on an active {@link InputConnection} via standard context menu action,
      * falling back to {@link ExtractedText} selection when the target editor returns false.
@@ -334,5 +615,188 @@ public final class PixelBoardGesturesRuntime {
         } catch (Throwable ignored) {
         }
         return false;
+    }
+
+    public static boolean performDeleteWord() {
+        return performDeleteWord(resolveActiveInputConnection());
+    }
+
+    /**
+     * Safely deletes the whole word (or trailing token) immediately before the cursor
+     * while preserving UTF-16 surrogate boundaries for emojis and Stylish Unicode letters.
+     */
+    public static boolean performDeleteWord(InputConnection ic) {
+        if (ic == null) {
+            return false;
+        }
+        try {
+            ic.beginBatchEdit();
+            try {
+                ic.finishComposingText();
+                CharSequence before = ic.getTextBeforeCursor(64, 0);
+                if (before == null || before.length() == 0) {
+                    return false;
+                }
+                int len = before.length();
+                int idx = len;
+
+                // 1. Trim trailing horizontal spaces/tabs before the word.
+                while (idx > 0) {
+                    int cp = Character.codePointBefore(before, idx);
+                    if (cp == ' ' || cp == '\t') {
+                        idx -= Character.charCount(cp);
+                    } else {
+                        break;
+                    }
+                }
+
+                // 2. Delete contiguous word codepoints (or a single punctuation/symbol unit).
+                int wordEnd = idx;
+                while (idx > 0) {
+                    int cp = Character.codePointBefore(before, idx);
+                    if (Character.isLetterOrDigit(cp) || cp == '\'' || cp == '_') {
+                        idx -= Character.charCount(cp);
+                    } else {
+                        break;
+                    }
+                }
+                if (idx == wordEnd && idx > 0) {
+                    int cp = Character.codePointBefore(before, idx);
+                    idx -= Character.charCount(cp);
+                }
+
+                int deleteChars = len - idx;
+                if (deleteChars <= 0) {
+                    return false;
+                }
+                return ic.deleteSurroundingText(deleteChars, 0);
+            } finally {
+                ic.endBatchEdit();
+            }
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean performAcceptSuggestion(int slotIndex) {
+        return performAcceptSuggestion(resolveActiveInputConnection(), slotIndex);
+    }
+
+    /**
+     * Accepts candidate slot {@code 0} (left), {@code 1} (center), or {@code 2} (right),
+     * falling back cleanly to contextual offline emoji suggestions on Slot 2 when enabled.
+     */
+    public static boolean performAcceptSuggestion(InputConnection ic, int slotIndex) {
+        if (ic == null) {
+            return false;
+        }
+        List<String> candidates = latestCandidates;
+        String chosen = null;
+        if (candidates != null && !candidates.isEmpty()) {
+            int clamped = Math.max(0, Math.min(candidates.size() - 1, slotIndex));
+            chosen = candidates.get(clamped);
+        }
+        Context ctx = GboardPatchesSettings.resolveApplicationContext();
+        String currentPrefix = extractCurrentTypedPrefix(ic);
+        if ((chosen == null || chosen.isEmpty()) && slotIndex >= 2) {
+            chosen = GboardCandidateEmojiRuntime.suggestContextualEmoji(ctx, currentPrefix, "en_in");
+        }
+        if (chosen == null || chosen.isEmpty()) {
+            return false;
+        }
+
+        CharSequence out = chosen;
+        try {
+            out = PixelBoardUnicodeFonts.transformForEditor(chosen, ctx, resolveActiveEditorInfo());
+        } catch (Throwable ignored) {
+            out = chosen;
+        }
+
+        try {
+            ic.beginBatchEdit();
+            try {
+                ic.finishComposingText();
+                String refreshedPrefix = extractCurrentTypedPrefix(ic);
+                boolean appendEmojiOnly = GboardCandidateEmojiRuntime.containsEmoji(chosen)
+                        && !refreshedPrefix.isEmpty();
+                if (!appendEmojiOnly && !refreshedPrefix.isEmpty()) {
+                    String foldedPrefix = refreshedPrefix.toLowerCase(Locale.US);
+                    String foldedChosen = chosen.toLowerCase(Locale.US);
+                    String slotZero = (candidates != null && !candidates.isEmpty())
+                            ? candidates.get(0).toLowerCase(Locale.US)
+                            : "";
+                    if (foldedChosen.startsWith(foldedPrefix)
+                            || foldedPrefix.equals(slotZero)
+                            || refreshedPrefix.length() > 0) {
+                        ic.deleteSurroundingText(refreshedPrefix.length(), 0);
+                    }
+                } else if (appendEmojiOnly) {
+                    ic.commitText(" " + out + " ", 1);
+                    return true;
+                }
+                return ic.commitText(out + " ", 1);
+            } finally {
+                ic.endBatchEdit();
+            }
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean moveCursorBySteps(int steps) {
+        return moveCursorBySteps(resolveActiveInputConnection(), steps);
+    }
+
+    /**
+     * Moves the editor cursor horizontally by {@code steps} codepoints (negative = left,
+     * positive = right), respecting UTF-16 surrogate pairs and falling back to DPAD events
+     * when {@link ExtractedText} is unavailable.
+     */
+    public static boolean moveCursorBySteps(InputConnection ic, int steps) {
+        if (ic == null || steps == 0) {
+            return false;
+        }
+        try {
+            ic.finishComposingText();
+        } catch (Throwable ignored) {
+        }
+        try {
+            ExtractedText extracted = ic.getExtractedText(new ExtractedTextRequest(), 0);
+            if (extracted != null && extracted.text != null && extracted.selectionEnd >= 0) {
+                CharSequence text = extracted.text;
+                int len = text.length();
+                int pos = Math.max(0, Math.min(len, extracted.selectionEnd));
+                int remaining = Math.abs(steps);
+                if (steps < 0) {
+                    while (remaining > 0 && pos > 0) {
+                        pos -= Character.charCount(Character.codePointBefore(text, pos));
+                        remaining--;
+                    }
+                } else {
+                    while (remaining > 0 && pos < len) {
+                        pos += Character.charCount(Character.codePointAt(text, pos));
+                        remaining--;
+                    }
+                }
+                if (ic.setSelection(pos, pos)) {
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        try {
+            int keyCode = steps < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
+            int count = Math.min(20, Math.abs(steps));
+            long now = SystemClock.uptimeMillis();
+            boolean ok = true;
+            for (int i = 0; i < count; i++) {
+                ok &= ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0));
+                ok &= ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0));
+            }
+            return ok;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 }
