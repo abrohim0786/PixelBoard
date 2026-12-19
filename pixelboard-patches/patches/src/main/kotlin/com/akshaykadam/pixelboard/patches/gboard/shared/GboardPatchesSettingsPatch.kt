@@ -155,7 +155,6 @@ private fun applyPatchesSettingsPatch(includeUpdater: Boolean) = with(context) {
     }
 
     val settingsStringValues = document("res/values/strings.xml").use { stringsDocument ->
-        enableSimplifiedExpressionKeyboard(stringsDocument)
         readGboardSettingsStringValues(stringsDocument)
     }
     document("AndroidManifest.xml").use { manifestDocument ->
@@ -175,6 +174,7 @@ private fun applyPatchesSettingsPatch(includeUpdater: Boolean) = with(context) {
     applyEmojiSuggestionXmlOverride(settingsStringValues)
     applyClipboardXmlOverride(settingsStringValues)
     applyLauncherIconXmlOverride(settingsStringValues)
+    applyGestureDefaultsXmlOverride(settingsStringValues)
     applyPixelboardStringsOverride(includeUpdater)
 }
 
@@ -410,14 +410,6 @@ internal fun readGboardSettingsStringValues(stringsDocument: Document): Map<Stri
         string.getAttribute("name") to string.textContent.trim()
     }
 
-internal fun enableSimplifiedExpressionKeyboard(stringsDocument: Document) {
-    stringsDocument.documentElement.childElements("string").forEach { string ->
-        if (string.textContent.trim() == "enable_simplified_expression_keyboard=false") {
-            string.textContent = "enable_simplified_expression_keyboard=true"
-        }
-    }
-}
-
 private fun resolveGboardSettingsKey(
     value: String?,
     stringValues: Map<String, String>,
@@ -442,9 +434,7 @@ internal fun applyPixelboardBranding(
     val launcherActivity = application.childElements("activity").firstOrNull {
         it.androidAttribute("name") == "com.google.android.libraries.inputmethod.launcher.LauncherActivity"
     }
-    // Android can show an App info icon when a manifest-enabled launcher activity is disabled.
-    // PixelBoard enables the activity at runtime according to the saved preference.
-    launcherActivity?.setAndroidAttribute("enabled", "false")
+    launcherActivity?.setAndroidAttribute("enabled", "true")
 
     val settingsActivity = application.childElements("activity").firstOrNull {
         it.androidAttribute("name") == GBOARD_SETTINGS_ACTIVITY_CLASS
@@ -544,6 +534,40 @@ internal fun applyLauncherIconDefaultValue(
         val element = switches.item(i) as? Element ?: continue
         if (resolveGboardSettingsKey(element.androidAttribute("key"), stringValues) == "show_launcher_icon") {
             element.setAndroidAttribute("defaultValue", "true")
+        }
+    }
+}
+
+private val GESTURE_DEFAULT_ON_KEYS = setOf(
+    "enable_gesture_typing",
+    "enable_gesture_cursor_control",
+    "enable_gesture_delete",
+    "show_gesture_trail",
+    "pref_key_enable_gesture_typing",
+    "pref_key_enable_gesture_cursor_control",
+    "pref_key_enable_gesture_delete",
+    "pref_key_show_gesture_trail",
+)
+
+context(context: ResourcePatchContext)
+internal fun applyGestureDefaultsXmlOverride(stringValues: Map<String, String>) = with(context) {
+    val targetXmlPaths = listOf(
+        "res/xml/setting_gesture_typing.xml",
+        "res/xml/setting_text_correction.xml",
+    )
+    for (xmlPath in targetXmlPaths) {
+        try {
+            document(xmlPath).use { doc ->
+                val switches = doc.getElementsByTagName("SwitchPreferenceCompat")
+                for (i in 0 until switches.length) {
+                    val element = switches.item(i) as? Element ?: continue
+                    val key = resolveGboardSettingsKey(element.androidAttribute("key"), stringValues)
+                    if (key in GESTURE_DEFAULT_ON_KEYS) {
+                        element.setAndroidAttribute("defaultValue", "true")
+                    }
+                }
+            }
+        } catch (_: Throwable) {
         }
     }
 }

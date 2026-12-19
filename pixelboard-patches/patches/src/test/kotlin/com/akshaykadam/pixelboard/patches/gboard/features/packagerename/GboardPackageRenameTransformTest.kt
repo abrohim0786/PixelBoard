@@ -10,7 +10,6 @@ import com.akshaykadam.pixelboard.patches.gboard.shared.PIXELBOARD_SPELL_CHECKER
 import com.akshaykadam.pixelboard.patches.gboard.shared.applyGboardPatchesSettings
 import com.akshaykadam.pixelboard.patches.gboard.shared.applyLauncherIconDefaultValue
 import com.akshaykadam.pixelboard.patches.gboard.shared.applyPixelboardBranding
-import com.akshaykadam.pixelboard.patches.gboard.shared.enableSimplifiedExpressionKeyboard
 import com.akshaykadam.pixelboard.patches.gboard.shared.readGboardSettingsStringValues
 import java.io.ByteArrayInputStream
 import java.io.StringWriter
@@ -519,7 +518,7 @@ class GboardPackageRenameTransformTest {
         val launcherActivity = elements(manifest, "activity").single { activity ->
             androidAttribute(activity, "name") == "com.google.android.libraries.inputmethod.launcher.LauncherActivity"
         }
-        assertEquals("false", androidAttribute(launcherActivity, "enabled"))
+        assertEquals("true", androidAttribute(launcherActivity, "enabled"))
 
         settings.forEach { document ->
             assertEquals(PIXELBOARD_SETTINGS_TITLE, androidAttribute(document.documentElement, "title"))
@@ -637,32 +636,11 @@ class GboardPackageRenameTransformTest {
         val launcherActivity = elements(manifest, "activity").single { activity ->
             androidAttribute(activity, "name") == "com.google.android.libraries.inputmethod.launcher.LauncherActivity"
         }
-        assertEquals("false", androidAttribute(launcherActivity, "enabled"))
+        assertEquals("true", androidAttribute(launcherActivity, "enabled"))
 
         settings.forEach { document ->
             assertEquals(PIXELBOARD_SETTINGS_TITLE, androidAttribute(document.documentElement, "title"))
         }
-    }
-
-    @Test
-    fun `enableSimplifiedExpressionKeyboard changes only the stock flag value`() {
-        val strings = parse(
-            """<resources>
-                <string name="string_0x7f14037a">enable_simplified_expression_keyboard=false</string>
-                <string name="other">enable_emoji_simplified_header_icon_peek=false</string>
-            </resources>""",
-            namespaceAware = true,
-        )
-
-        enableSimplifiedExpressionKeyboard(strings)
-
-        assertEquals(
-            mapOf(
-                "string_0x7f14037a" to "enable_simplified_expression_keyboard=true",
-                "other" to "enable_emoji_simplified_header_icon_peek=false",
-            ),
-            readGboardSettingsStringValues(strings),
-        )
     }
 
     @Test

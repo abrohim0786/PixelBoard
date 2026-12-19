@@ -194,17 +194,34 @@ fi
 
 # Check for Java 21 to run patcher.jar
 JAVA_BIN=""
-for candidate in \
-    "${JAVA_HOME:-}/bin/java" \
-    "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java" \
-    "/opt/homebrew/opt/openjdk@21/bin/java" \
-    /opt/homebrew/Cellar/openjdk@21/*/libexec/openjdk.jdk/Contents/Home/bin/java \
-    "/opt/homebrew/opt/openjdk/bin/java" \
-    "$(/usr/libexec/java_home -v 21 2>/dev/null)/bin/java" \
-    "$(which java 2>/dev/null)"; do
-    if [[ -x "$candidate" ]]; then
-        candidate_ver=$("$candidate" -version 2>&1 | awk -F '"' '/version/ {print $2}' | cut -d'.' -f1)
-        if [[ "$candidate_ver" -ge 21 ]]; then
+JAVA_CANDIDATES=(
+    "${JAVA_HOME:-}/bin/java"
+    "/Applications/Android Studio.app/Contents/jbr/Contents/Home/bin/java"
+    "/opt/homebrew/opt/openjdk@21/bin/java"
+    "/opt/homebrew/opt/openjdk/bin/java"
+    "/usr/lib/jvm/temurin-21-jdk-amd64/bin/java"
+    "/usr/lib/jvm/java-21-openjdk-amd64/bin/java"
+)
+for mac_jdk in /opt/homebrew/Cellar/openjdk@21/*/libexec/openjdk.jdk/Contents/Home/bin/java; do
+    if [[ -e "$mac_jdk" ]]; then
+        JAVA_CANDIDATES+=("$mac_jdk")
+    fi
+done
+if [[ -x "/usr/libexec/java_home" ]]; then
+    MAC_JAVA_HOME="$(/usr/libexec/java_home -v 21 2>/dev/null || true)"
+    if [[ -n "$MAC_JAVA_HOME" ]]; then
+        JAVA_CANDIDATES+=("$MAC_JAVA_HOME/bin/java")
+    fi
+fi
+PATH_JAVA="$(command -v java 2>/dev/null || true)"
+if [[ -n "$PATH_JAVA" ]]; then
+    JAVA_CANDIDATES+=("$PATH_JAVA")
+fi
+
+for candidate in "${JAVA_CANDIDATES[@]}"; do
+    if [[ -n "$candidate" && -x "$candidate" ]]; then
+        candidate_ver=$("$candidate" -version 2>&1 | awk -F '"' '/version/ {print $2}' | cut -d'.' -f1 || true)
+        if [[ "$candidate_ver" =~ ^[0-9]+$ ]] && [[ "$candidate_ver" -ge 21 ]]; then
             JAVA_BIN="$candidate"
             break
         fi
@@ -217,6 +234,11 @@ if [[ -z "$JAVA_BIN" ]]; then
     exit 1
 fi
 echo "☕ Using Java 21+: $JAVA_BIN"
+
+KEYTOOL_BIN="$(dirname "$JAVA_BIN")/keytool"
+if [[ ! -x "$KEYTOOL_BIN" ]]; then
+    KEYTOOL_BIN="keytool"
+fi
 
 if [[ ! -f "$INPUT_APK" ]]; then
     echo "⚠️ Note: Place stock Gboard APK at $INPUT_APK to generate output APK."
@@ -245,7 +267,7 @@ if [[ ! -f "$KEYSTORE_PATH" ]]; then
         printf '%s' "$KEYSTORE_PASSWORD" > "$LOCAL_KEYSTORE_PASSWORD_FILE"
     fi
     echo "🔑 Generating local development keystore at $KEYSTORE_PATH..."
-    keytool -genkeypair \
+    "$KEYTOOL_BIN" -genkeypair \
         -keystore "$KEYSTORE_PATH" \
         -alias "$KEYSTORE_ALIAS" \
         -keyalg RSA \

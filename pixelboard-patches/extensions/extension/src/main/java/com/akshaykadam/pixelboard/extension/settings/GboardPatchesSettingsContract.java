@@ -340,6 +340,14 @@ public final class GboardPatchesSettingsContract {
         void accept(int value);
     }
 
+    public interface IntValueConsumer {
+        void accept(int value);
+    }
+
+    public interface IntValueFormatter {
+        String format(int value);
+    }
+
     public interface TextValueConsumer {
         void accept(String value);
     }
@@ -984,6 +992,65 @@ public final class GboardPatchesSettingsContract {
 
         public String getConfirmMessage() {
             return confirmMessage;
+        }
+    }
+
+    public static final class SliderRow extends Row {
+        private final int min;
+        private final int max;
+        private final int step;
+        private final int currentValue;
+        private final IntValueFormatter formatter;
+        private final IntValueConsumer onValueChanging;
+        private final IntValueConsumer onValueChanged;
+
+        public SliderRow(CharSequence title, String summary, boolean enabled,
+                int min, int max, int step, int currentValue,
+                IntValueFormatter formatter,
+                IntValueConsumer onValueChanging,
+                IntValueConsumer onValueChanged) {
+            super(title, summary, enabled);
+            this.min = min;
+            this.max = Math.max(min + 1, max);
+            this.step = Math.max(1, step);
+            this.currentValue = Math.max(this.min, Math.min(this.max, currentValue));
+            this.formatter = formatter;
+            this.onValueChanging = onValueChanging;
+            this.onValueChanged = onValueChanged;
+        }
+
+        public int getMin() {
+            return min;
+        }
+
+        public int getMax() {
+            return max;
+        }
+
+        public int getStep() {
+            return step;
+        }
+
+        public int getCurrentValue() {
+            return currentValue;
+        }
+
+        public String formatValue(int value) {
+            return formatter != null ? formatter.format(value) : String.valueOf(value);
+        }
+
+        public IntValueConsumer getOnValueChanging() {
+            return onValueChanging;
+        }
+
+        public IntValueConsumer getOnValueChanged() {
+            return onValueChanged;
+        }
+    }
+
+    public static final class NeoRgbPreviewRow extends Row {
+        public NeoRgbPreviewRow(CharSequence title, String summary, boolean enabled) {
+            super(title, summary, enabled);
         }
     }
 

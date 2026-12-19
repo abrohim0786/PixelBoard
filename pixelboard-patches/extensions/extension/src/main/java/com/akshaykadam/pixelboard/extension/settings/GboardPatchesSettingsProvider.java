@@ -1,20 +1,16 @@
 package com.akshaykadam.pixelboard.extension.settings;
 
 import android.app.Activity;
-import android.content.ComponentName;
 import android.content.ContentProvider;
 import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
-import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.database.MatrixCursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
-import android.preference.PreferenceManager;
 import android.provider.OpenableColumns;
-import android.util.Log;
 import com.akshaykadam.pixelboard.extension.R;
 import java.io.File;
 import java.io.FileNotFoundException;
@@ -28,24 +24,20 @@ public final class GboardPatchesSettingsProvider extends ContentProvider {
         Context context = getContext();
         if (context != null) {
             try {
-                PackageManager pm = context.getPackageManager();
-                ComponentName launcher = new ComponentName(
+                android.content.pm.PackageManager pm = context.getPackageManager();
+                android.content.ComponentName launcher = new android.content.ComponentName(
                     context,
                     "com.google.android.libraries.inputmethod.launcher.LauncherActivity"
                 );
                 int state = pm.getComponentEnabledSetting(launcher);
-                Context storageContext = context.isDeviceProtectedStorage()
-                        ? context : context.createDeviceProtectedStorageContext();
-                boolean visible = PreferenceManager.getDefaultSharedPreferences(storageContext)
-                        .getBoolean("show_launcher_icon",
-                                state != PackageManager.COMPONENT_ENABLED_STATE_DISABLED);
-                int desiredState = visible ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                        : PackageManager.COMPONENT_ENABLED_STATE_DISABLED;
-                if (state != desiredState) {
-                    pm.setComponentEnabledSetting(launcher, desiredState, PackageManager.DONT_KILL_APP);
+                if (state == android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DEFAULT) {
+                    pm.setComponentEnabledSetting(
+                        launcher,
+                        android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                        android.content.pm.PackageManager.DONT_KILL_APP
+                    );
                 }
-            } catch (RuntimeException exception) {
-                Log.w(TAG, "Could not apply the App icon preference", exception);
+            } catch (Throwable ignored) {
             }
         }
         return true;

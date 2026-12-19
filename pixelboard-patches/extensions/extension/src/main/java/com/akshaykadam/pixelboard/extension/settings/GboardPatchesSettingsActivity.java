@@ -56,6 +56,7 @@ import android.text.TextUtils;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -77,10 +78,15 @@ import android.widget.ListAdapter;
 import android.widget.ListView;
 import android.widget.RadioButton;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.VideoView;
 import com.akshaykadam.pixelboard.extension.advancedvoice.GboardAdvancedVoiceSettings;
+import com.akshaykadam.pixelboard.extension.keyboard.GboardNeoRgbRuntime;
+import com.akshaykadam.pixelboard.extension.keyboard.GboardNeoRgbSettings;
+import com.akshaykadam.pixelboard.extension.keyboard.GboardNeoRgbSettingsFeature;
+import com.akshaykadam.pixelboard.extension.keyboard.NeoRgbOverlayView;
 import com.akshaykadam.pixelboard.extension.rambler.GboardRamblerSettings;
 import com.akshaykadam.pixelboard.extension.writingtools.GboardAiWritingToolsSettings;
 import java.io.File;
@@ -3141,6 +3147,7 @@ public final class GboardPatchesSettingsActivity extends Activity
             GboardGoogleSansSettings.ensureDefaults(context, patchesPrefs);
             GboardUndoSettings.ensureDefaults(context, patchesPrefs);
             GboardExpressiveLookSettings.ensureDefaults(patchesPrefs);
+            GboardNeoRgbSettings.ensureDefaults(patchesPrefs);
         }
 
         boolean aiWritingToolsEnabled = writingPrefs == null
@@ -3154,6 +3161,11 @@ public final class GboardPatchesSettingsActivity extends Activity
                 || GboardExpressiveLookSettings.readEnabled(patchesPrefs);
         boolean keyBounceEnabled = patchesPrefs == null
                 || GboardExpressiveLookSettings.readKeyBounceEnabled(patchesPrefs);
+        boolean neoRgbEnabled = patchesPrefs != null
+                && GboardNeoRgbSettings.readEnabled(patchesPrefs);
+        int neoRgbSpeedPercent = patchesPrefs == null
+                ? GboardNeoRgbSettings.DEFAULT_SPEED_PERCENT
+                : GboardNeoRgbSettings.readSpeedPercent(patchesPrefs);
         boolean frequentEmojisEnabled = patchesPrefs != null
                 && GboardEmojiSettings.readFrequentEmojisEnabled(patchesPrefs);
 
@@ -3234,18 +3246,12 @@ public final class GboardPatchesSettingsActivity extends Activity
                     }
                 }));
 
-        uiRows.add(new GboardPatchesSettingsContract.ToggleRow(
-                text(R.string.gboard_patches_invert_top_corners_title),
-                text(R.string.gboard_patches_invert_top_corners_summary),
-                expressiveLookEnabled && patchesPrefs != null,
-                patchesPrefs != null && patchesPrefs.getBoolean(
-                        GboardExpressiveLookSettings.PREF_KEY_INVERT_TOP_CORNERS, false),
-                value -> {
-                    if (patchesPrefs != null && patchesPrefs.edit().putBoolean(
-                            GboardExpressiveLookSettings.PREF_KEY_INVERT_TOP_CORNERS, value).commit()) {
-                        renderCurrentScreenSafely();
-                    }
-                }));
+        uiRows.add(new GboardPatchesSettingsContract.NavigationRow(
+                GboardSettingsText.get(context, R.string.gboard_patches_neo_rgb_title),
+                GboardSettingsText.get(context, R.string.gboard_patches_neo_rgb_summary),
+                neoRgbEnabled ? GboardNeoRgbSettings.formatSpeedMultiplier(neoRgbSpeedPercent) : null,
+                true,
+                this::openNeoRgbSettingsFeature));
 
         uiRows.add(new GboardPatchesSettingsContract.ToggleRow(
                 GboardSettingsText.get(context, R.string.gboard_patches_frequently_used_emojis_title),
@@ -3448,6 +3454,12 @@ public final class GboardPatchesSettingsActivity extends Activity
         if (row instanceof GboardPatchesSettingsContract.RadioRow radioRow) {
             return createRadioRow(radioRow);
         }
+        if (row instanceof GboardPatchesSettingsContract.SliderRow sliderRow) {
+            return createSliderRow(sliderRow);
+        }
+        if (row instanceof GboardPatchesSettingsContract.NeoRgbPreviewRow previewRow) {
+            return createNeoRgbPreviewRow(previewRow);
+        }
         if (row instanceof GboardPatchesSettingsContract.DetailRow detailRow) {
             return createDetailRow(detailRow);
         }
@@ -3620,6 +3632,231 @@ public final class GboardPatchesSettingsActivity extends Activity
             }
         });
         return row;
+    }
+
+    private void openNeoRgbSettingsFeature() {
+        if (features != null) {
+            for (GboardPatchesSettingsContract.Feature feature : features) {
+                if (feature instanceof GboardNeoRgbSettingsFeature) {
+                    openFeature(feature);
+                    return;
+                }
+            }
+        }
+        openFeature(new GboardNeoRgbSettingsFeature(this));
+    }
+
+    private View createSliderRow(GboardPatchesSettingsContract.SliderRow rowModel) {
+        LinearLayout row = buildDetailRowContainer();
+        row.setEnabled(rowModel.isEnabled());
+
+        LinearLayout headerLine = new LinearLayout(this);
+        headerLine.setOrientation(LinearLayout.HORIZONTAL);
+        headerLine.setGravity(Gravity.CENTER_VERTICAL);
+        headerLine.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView titleView = buildRowTitle(rowModel.getTitle());
+        titleView.setLayoutParams(new LinearLayout.LayoutParams(
+                0,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                1f));
+
+        TextView valueBadge = new TextView(this);
+        valueBadge.setText(rowModel.formatValue(rowModel.getCurrentValue()));
+        valueBadge.setTextColor(rowModel.isEnabled() ? palette.accent : palette.textDisabled);
+        valueBadge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        valueBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        valueBadge.setPadding(dp(10), dp(4), dp(10), dp(4));
+        valueBadge.setBackground(buildChipDrawable(
+                rowModel.isEnabled() ? palette.infoContainer : palette.surfaceAlt,
+                palette.surfaceStroke));
+        headerLine.addView(titleView);
+        headerLine.addView(valueBadge, supportChipLayoutParams(dp(10)));
+
+        TextView summaryView = buildRowSummary(rowModel.getSummary(), false);
+
+        final int min = rowModel.getMin();
+        final int step = rowModel.getStep();
+        final int stepsCount = Math.max(1, (rowModel.getMax() - min) / step);
+        final int initialProgress = Math.max(0, Math.min(stepsCount,
+                Math.round((rowModel.getCurrentValue() - min) / (float) step)));
+
+        SeekBar seekBar = new SeekBar(this);
+        seekBar.setMax(stepsCount);
+        seekBar.setProgress(initialProgress);
+        seekBar.setEnabled(rowModel.isEnabled());
+        ColorStateList seekTint = ColorStateList.valueOf(
+                rowModel.isEnabled() ? palette.accent : palette.textDisabled);
+        seekBar.setProgressTintList(seekTint);
+        seekBar.setThumbTintList(seekTint);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            seekBar.setStateDescription(rowModel.formatValue(rowModel.getCurrentValue()));
+        }
+        seekBar.setContentDescription(rowModel.getTitle() + ", "
+                + rowModel.formatValue(rowModel.getCurrentValue()));
+
+        LinearLayout.LayoutParams seekParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        seekParams.topMargin = dp(10);
+        seekBar.setLayoutParams(seekParams);
+
+        seekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                int resolved = min + (progress * step);
+                String formatted = rowModel.formatValue(resolved);
+                valueBadge.setText(formatted);
+                bar.setContentDescription(rowModel.getTitle() + ", " + formatted);
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                    bar.setStateDescription(formatted);
+                }
+                if (fromUser && rowModel.getOnValueChanging() != null) {
+                    runSafely("update slider preview",
+                            () -> rowModel.getOnValueChanging().accept(resolved));
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar bar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar bar) {
+                int resolved = min + (bar.getProgress() * step);
+                if (rowModel.getOnValueChanged() != null) {
+                    runSafely("commit slider value",
+                            () -> rowModel.getOnValueChanged().accept(resolved));
+                }
+            }
+        });
+
+        titleView.setTextColor(rowModel.isEnabled() ? palette.textPrimary : palette.textDisabled);
+        summaryView.setTextColor(rowModel.isEnabled() ? palette.textSecondary : palette.textDisabled);
+        row.setAlpha(rowModel.isEnabled() ? 1f : 0.72f);
+
+        row.addView(headerLine);
+        row.addView(summaryView);
+        row.addView(seekBar);
+        return row;
+    }
+
+    private View createNeoRgbPreviewRow(GboardPatchesSettingsContract.NeoRgbPreviewRow rowModel) {
+        LinearLayout row = buildDetailRowContainer();
+        TextView titleView = buildRowTitle(rowModel.getTitle());
+        TextView summaryView = buildRowSummary(rowModel.getSummary(), false);
+        row.addView(titleView);
+        row.addView(summaryView);
+
+        final NeoRgbOverlayView overlay = new NeoRgbOverlayView(this);
+        overlay.setForcePreviewActive(true);
+
+        FrameLayout stage = new FrameLayout(this) {
+            @Override
+            public boolean dispatchTouchEvent(MotionEvent ev) {
+                overlay.onSwipeTouchEvent(ev, 0f, 0f);
+                return super.dispatchTouchEvent(ev);
+            }
+        };
+        stage.setBackground(buildCardDrawable(0xFF0A0D14, palette.surfaceStroke, dp(20)));
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+            stage.setClipToOutline(true);
+        }
+        LinearLayout.LayoutParams stageParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        stageParams.topMargin = dp(12);
+        stage.setLayoutParams(stageParams);
+
+        LinearLayout keyGrid = new LinearLayout(this);
+        keyGrid.setOrientation(LinearLayout.VERTICAL);
+        keyGrid.setPadding(dp(10), dp(14), dp(10), dp(12));
+        keyGrid.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        GboardNeoRgbRuntime.registerOverlay(stage, overlay);
+
+        String[][] previewRows = {
+                {"Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P"},
+                {"A", "S", "D", "F", "G", "H", "J", "K", "L"}
+        };
+        for (int r = 0; r < previewRows.length; r++) {
+            LinearLayout keyLine = new LinearLayout(this);
+            keyLine.setOrientation(LinearLayout.HORIZONTAL);
+            keyLine.setGravity(Gravity.CENTER_HORIZONTAL);
+            LinearLayout.LayoutParams lineParams = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (r == 1) {
+                lineParams.leftMargin = dp(12);
+                lineParams.rightMargin = dp(12);
+            }
+            lineParams.bottomMargin = dp(6);
+            keyLine.setLayoutParams(lineParams);
+
+            for (String label : previewRows[r]) {
+                TextView keyCap = buildPreviewKeyButton(label, stage, overlay);
+                LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(
+                        0,
+                        dp(36),
+                        1f);
+                kp.leftMargin = dp(2);
+                kp.rightMargin = dp(2);
+                keyLine.addView(keyCap, kp);
+            }
+            keyGrid.addView(keyLine);
+        }
+
+        LinearLayout spaceRow = new LinearLayout(this);
+        spaceRow.setOrientation(LinearLayout.HORIZONTAL);
+        spaceRow.setGravity(Gravity.CENTER_HORIZONTAL);
+        TextView spaceKey = buildPreviewKeyButton("NEO RGB", stage, overlay);
+        LinearLayout.LayoutParams spaceParams = new LinearLayout.LayoutParams(
+                0,
+                dp(34),
+                1f);
+        spaceParams.leftMargin = dp(36);
+        spaceParams.rightMargin = dp(36);
+        spaceRow.addView(spaceKey, spaceParams);
+        keyGrid.addView(spaceRow);
+
+        stage.addView(keyGrid);
+        stage.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        row.addView(stage);
+        return row;
+    }
+
+    private TextView buildPreviewKeyButton(
+            String label,
+            View stage,
+            NeoRgbOverlayView overlay) {
+        TextView keyButton = new TextView(this);
+        keyButton.setText(label);
+        keyButton.setTextColor(0xFFF3F6FF);
+        keyButton.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        keyButton.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        keyButton.setGravity(Gravity.CENTER);
+        keyButton.setBackground(buildCardDrawable(0xFF182030, 0x33FFFFFF, dp(10)));
+        keyButton.setOnClickListener(view -> {
+            int[] stageLoc = new int[2];
+            int[] keyLoc = new int[2];
+            stage.getLocationOnScreen(stageLoc);
+            view.getLocationOnScreen(keyLoc);
+            float cx = (keyLoc[0] - stageLoc[0]) + (view.getWidth() * 0.5f);
+            float cy = (keyLoc[1] - stageLoc[1]) + (view.getHeight() * 0.5f);
+            overlay.triggerTap(cx, cy, view.getWidth(), view.getHeight());
+            view.animate().cancel();
+            view.setScaleX(0.92f);
+            view.setScaleY(0.92f);
+            view.animate().scaleX(1f).scaleY(1f).setDuration(140L).start();
+        });
+        return keyButton;
     }
 
     private View createRadioRow(GboardPatchesSettingsContract.RadioRow rowModel) {

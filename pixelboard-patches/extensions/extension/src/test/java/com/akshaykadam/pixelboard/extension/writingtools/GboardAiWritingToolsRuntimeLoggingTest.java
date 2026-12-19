@@ -705,6 +705,28 @@ public final class GboardAiWritingToolsRuntimeLoggingTest {
         Assert.assertTrue(defaultPrefs.getBoolean("pref_key_auto_correction", false));
         Assert.assertTrue(defaultPrefs.contains("show_suggestion_strip"));
         Assert.assertTrue(defaultPrefs.getBoolean("show_suggestion_strip", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("enable_gesture_typing", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("enable_gesture_cursor_control", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("enable_gesture_delete", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("show_gesture_trail", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("pref_key_enable_gesture_typing", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("pref_key_enable_gesture_cursor_control", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("pref_key_enable_gesture_delete", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("pref_key_show_gesture_trail", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("pref_pb_swipe_up_accept", false));
+        Assert.assertFalse(defaultPrefs.getBoolean("pref_pb_words_above_letters", true));
+        Assert.assertTrue(defaultPrefs.getBoolean("pref_pb_swipe_delete_word", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("pref_pb_swipe_select_all", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("pref_pb_spacebar_cursor", false));
+        Assert.assertTrue(defaultPrefs.getBoolean("pref_pb_auto_emoji_suggest", false));
+        Assert.assertEquals("normal", defaultPrefs.getString("pref_pb_unicode_font_style", ""));
+
+        // Explicit user disable must be preserved if preference key already exists
+        defaultPrefs.edit().putBoolean("enable_gesture_delete", false).commit();
+        defaultPrefs.edit().putBoolean("pref_pb_swipe_delete_word", false).commit();
+        GboardAiWritingToolsRuntime.initializeDefaultPreferences(context);
+        Assert.assertFalse(defaultPrefs.getBoolean("enable_gesture_delete", true));
+        Assert.assertFalse(defaultPrefs.getBoolean("pref_pb_swipe_delete_word", true));
     }
 
     private static long warningCount(String message) {

@@ -2,11 +2,8 @@ package com.akshaykadam.pixelboard.patches.gboard.features.packagerename
 
 import com.akshaykadam.pixelboard.patches.gboard.shared.GboardMethodTarget
 import com.akshaykadam.pixelboard.patches.gboard.shared.findMutableMethodOrThrow
-import com.akshaykadam.pixelboard.patches.gboard.shared.gboardPatchesExtensionCarrierPatch
 import com.akshaykadam.pixelboard.patches.gboard.shared.isInvoke
 import com.akshaykadam.pixelboard.patches.gboard.shared.isRegisterOperation
-import com.akshaykadam.pixelboard.patches.gboard.shared.runtimeabi.RuntimeCallEmitter
-import com.akshaykadam.pixelboard.patches.gboard.shared.runtimeabi.RuntimeCallId
 import com.akshaykadam.pixelboard.patches.shared.Constants.GBOARD_18610_RELEASE
 import com.akshaykadam.pixelboard.patches.shared.Constants.GBOARD_1883_RELEASE
 import com.akshaykadam.pixelboard.patches.shared.Constants.GBOARD_PATCHED_PACKAGE_NAME
@@ -19,11 +16,11 @@ import java.util.Locale
 
 internal const val SIGNING_CERTIFICATE_SHA256_OPTION = "signing_certificate_sha256"
 private val certificateDigestPattern = Regex("[0-9A-Fa-f]{64}")
-private data class SigningCheck(val owner: String, val verifier: String)
+private data class SigningCheck(val owner: String, val verifier: String, val hexEncoder: String)
 
 private val signingChecks = mapOf(
-    GBOARD_18610_RELEASE to SigningCheck("Lme;", "Lvmo;"),
-    GBOARD_1883_RELEASE to SigningCheck("Lmi;", "Lslk;"),
+    GBOARD_18610_RELEASE to SigningCheck("Lme;", "Lvmo;", "Laaig;"),
+    GBOARD_1883_RELEASE to SigningCheck("Lmi;", "Lslk;", "Lxnn;"),
 )
 
 internal fun isValidSigningCertificateSha256(value: String?): Boolean =
@@ -32,16 +29,15 @@ internal fun isValidSigningCertificateSha256(value: String?): Boolean =
 internal fun gboardLocalSigningCertificatePatch(signingCertificate: () -> String?) = bytecodePatch(
     description = "Trust the configured PixelBoard certificate for the renamed app's startup check.",
 ) {
-    dependsOn(gboardPatchesExtensionCarrierPatch)
-
     execute {
         val version = packageMetadata.versionName
-        val (owner, verifier) = signingChecks[version] ?: return@execute
+        val (owner, verifier, hexEncoder) = signingChecks[version] ?: return@execute
 
         val method = findMutableMethodOrThrow(GboardMethodTarget(owner, "run", emptyList(), "V"))
         patchStartupSigningCertificateCheck(
             method = method,
             verifier = verifier,
+            hexEncoder = hexEncoder,
             signingCertificate = signingCertificate(),
         )
     }
@@ -50,6 +46,7 @@ internal fun gboardLocalSigningCertificatePatch(signingCertificate: () -> String
 internal fun patchStartupSigningCertificateCheck(
     method: MutableMethod,
     verifier: String,
+    hexEncoder: String,
     signingCertificate: String?,
 ) {
     val rawDigest = signingCertificate?.trim()
@@ -86,9 +83,6 @@ internal fun patchStartupSigningCertificateCheck(
     // When no certificate digest is configured (e.g. Morphe Manager on-device signing),
     // allow the renamed package at startup without weakening caller signature checks.
     if (digest != null) {
-        val matchSigner = RuntimeCallEmitter.invoke(
-            RuntimeCallId.PIXELBOARD_SIGNING_MATCHES_CURRENT_SIGNER, "v14, v1",
-        )
         method.addInstructionsWithLabels(
             checkIndex + 3,
             """
@@ -98,8 +92,14 @@ internal fun patchStartupSigningCertificateCheck(
                 invoke-virtual {v0, v1}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
                 move-result v0
                 if-eqz v0, :stock_rejection
+                invoke-static {v14}, ${verifier}->b(Landroid/content/Context;)[B
+                move-result-object v0
+                if-eqz v0, :stock_rejection
+                sget-object v1, ${hexEncoder}->f:$hexEncoder
+                invoke-virtual {v1, v0}, ${hexEncoder}->j([B)Ljava/lang/String;
+                move-result-object v0
                 const-string v1, "$digest"
-                $matchSigner
+                invoke-virtual {v1, v0}, Ljava/lang/String;->equals(Ljava/lang/Object;)Z
                 move-result v0
                 if-nez v0, :stock_acceptance
             """.trimIndent(),

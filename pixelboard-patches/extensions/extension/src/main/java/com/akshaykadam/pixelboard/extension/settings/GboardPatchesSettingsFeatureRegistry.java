@@ -15,6 +15,8 @@ import java.util.Collections;
 import java.util.List;
 
 import com.akshaykadam.pixelboard.extension.keyboard.GboardAiVoiceSettingsGroupFeature;
+import com.akshaykadam.pixelboard.extension.keyboard.GboardNeoRgbSettingsFeature;
+import com.akshaykadam.pixelboard.extension.keyboard.PixelBoardGesturesSettingsFeature;
 import com.akshaykadam.pixelboard.extension.updater.PixelBoardUpdateFeature;
 
 public final class GboardPatchesSettingsFeatureRegistry {
@@ -27,6 +29,8 @@ public final class GboardPatchesSettingsFeatureRegistry {
         List<GboardPatchesSettingsContract.Feature> features =
                 new ArrayList<GboardPatchesSettingsContract.Feature>();
         addIfAvailable(context, features, new GboardAiVoiceSettingsGroupFeature(context));
+        addIfAvailable(context, features, new GboardNeoRgbSettingsFeature(context));
+        addIfAvailable(context, features, new PixelBoardGesturesSettingsFeature(context));
         addIfAvailable(context, features, new PixelBoardUpdateFeature(context));
         return Collections.unmodifiableList(features);
     }

@@ -46,6 +46,7 @@ class GboardPackageRenameLocalSignerPatchTest {
         patchStartupSigningCertificateCheck(
             method = method,
             verifier = "Lslk;",
+            hexEncoder = "Lxnn;",
             signingCertificate = null,
         )
 
@@ -61,7 +62,7 @@ class GboardPackageRenameLocalSignerPatchTest {
         assertEquals(Opcode.RETURN_VOID, instructions[addedBranch.target.location.index].opcode)
         assertFalse(
             instructions.any {
-                (it as? ReferenceInstruction)?.reference?.toString()?.contains("->matchesCurrentSigner(") == true
+                (it as? ReferenceInstruction)?.reference?.toString()?.contains("Lslk;->b(") == true
             },
         )
     }
@@ -73,6 +74,7 @@ class GboardPackageRenameLocalSignerPatchTest {
         patchStartupSigningCertificateCheck(
             method = method,
             verifier = "Lvmo;",
+            hexEncoder = "Laaig;",
             signingCertificate = "",
         )
 
@@ -89,6 +91,7 @@ class GboardPackageRenameLocalSignerPatchTest {
         patchStartupSigningCertificateCheck(
             method = method,
             verifier = "Lslk;",
+            hexEncoder = "Lxnn;",
             signingCertificate = SAMPLE_DIGEST_LOWER,
         )
 
@@ -101,8 +104,7 @@ class GboardPackageRenameLocalSignerPatchTest {
         assertTrue(
             instructions.any {
                 (it as? ReferenceInstruction)?.reference?.toString() ==
-                    "Lcom/akshaykadam/pixelboard/extension/signing/PixelBoardSigning;" +
-                        "->matchesCurrentSigner(Landroid/content/Context;Ljava/lang/String;)Z"
+                    "Lslk;->b(Landroid/content/Context;)[B"
             },
         )
     }
@@ -115,6 +117,7 @@ class GboardPackageRenameLocalSignerPatchTest {
             patchStartupSigningCertificateCheck(
                 method = method,
                 verifier = "Lslk;",
+                hexEncoder = "Lxnn;",
                 signingCertificate = "invalid",
             )
         }

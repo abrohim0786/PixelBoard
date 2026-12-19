@@ -2,16 +2,18 @@
 
 # PixelBoard
 
-**Pixel 11 Series Rambler Voice Typing & AI Writing Assistant for any Android**
+**Pixel 11 Series Rambler Voice Typing, AI Writing Assistant & Neo RGB LED Theme for any Android**
+
+> **Fork Notice (`abrohim0786/PixelBoard`)**: Built on upstream [`Akshayykadam/PixelBoard`](https://github.com/Akshayykadam/PixelBoard) v1.4.1, adding the **60 FPS Neo RGB LED Keyboard Theme** engine, an interactive **Web Preview Simulator**, and an automated **GitHub Actions Full APK Build** pipeline.
 
 <!-- Primary Action: 1-Click Direct Download Links -->
 <p>
-  <a href="https://github.com/Akshayykadam/PixelBoard/releases/download/1.4.2/PixelBoard-1.4.2.apk">
-    <img src="docs/images/download-apk.svg" height="54" alt="Direct Download .APK File (v1.4.2, 83 MB)"/>
+  <a href="https://github.com/Akshayykadam/PixelBoard/releases/download/1.4.1/PixelBoard-1.4.1.apk">
+    <img src="docs/images/download-apk.svg" height="54" alt="Direct Download .APK File (v1.4.1, 83 MB)"/>
   </a>
   &nbsp;&nbsp;
-  <a href="https://github.com/Akshayykadam/PixelBoard/releases/download/1.4.2/patches-1.4.2.mpp">
-    <img src="docs/images/download-mpp.svg" height="54" alt="Morphe Patch .MPP File (v1.4.2, 2.1 MB)"/>
+  <a href="https://github.com/Akshayykadam/PixelBoard/releases/download/1.4.1/patches-1.4.1.mpp">
+    <img src="docs/images/download-mpp.svg" height="54" alt="Morphe Patch .MPP File (v1.4.1, 2.1 MB)"/>
   </a>
 </p>
 
@@ -21,9 +23,9 @@
 
 ## Overview
 
-Your favourite Google keyboard, reimagined with smarter features, a cleaner look, and none of the unnecessary bloat.
+Your favourite Google keyboard, reimagined with smarter features, reactive Neo RGB LED lighting, a cleaner look, and none of the unnecessary bloat.
 
-Talk naturally with Gemini Rambler, polish your messages with AI Writing Assistant, fix typos with smarter spelling and grammar suggestions, or grab text straight from your camera with Scan Text.
+Talk naturally with Gemini Rambler, polish your messages with AI Writing Assistant, light up every keystroke with 60 FPS Neo RGB tap waves, fix typos with smarter spelling and grammar suggestions, or grab text straight from your camera with Scan Text.
 
 Enjoy a fresh Material 3 Expressive design, rounded keys, Google Sans Flex typography, floating screenshot suggestions, smarter undo, revamped emojis, Super Insert, adjustable emoji sizes, and Samsung & Vivo clipboard history sync. Everything activates instantly, no restarts needed.
 
@@ -46,18 +48,20 @@ Enjoy a fresh Material 3 Expressive design, rounded keys, Google Sans Flex typog
 - **In-Line AI Writing Assistant**: One-tap proofreading, grammar fixes via interactive suggestion chips, quick tone rewrite (*Professional*, *Casual*, *Concise*, *Emotive*), and free-cursor lock mode across every application.
 - **In-App Updater & Direct APK Sharing**: The signed PixelBoard APK can check for releases, show changelogs, download updates from Settings, and share the PixelBoard APK directly.
 - **Unlimited Translate & Undo**: Removes the built-in translator character cap and removes undo history limits so you can revert further back while editing.
-- **Clipboard Translate**: Copy text and open **Translate** from the keyboard toolbar. Review the translation, then tap **Insert** to put it into the current text field. Tap **Use clipboard** to translate another clip.
 - **Extended Clipboard Retention & Quick Clear**: Customizable retention duration (1 hour, 24 hours, 7 days, 30 days, or Never) with recent unpinned history expanded to 100 clips, quick clear-unpinned / clear-all buttons, floating screenshot chips, and local clipboard history updates on Samsung One UI and Vivo.
-- **Restored Frequent Emojis & Vibrant Previews**: Restores proper sorting for frequently used emojis, enables Google's expandable emoji search field and category strip, includes Super Insert, adjustable emoji sizes, and keeps candidate emojis at full opacity.
+- **Restored Frequent Emojis & Vibrant Previews**: Restores proper sorting for frequently used emojis, supports cross-language emoji search, includes Super Insert, adjustable emoji sizes, and keeps candidate emojis at full opacity.
 - **Modern Spell Checker & Grammar Chips**: Interactive clickable suggestion chips, grammar checks, and native red squiggly underlines on misspelled words across all apps.
 - **Scan Text (Camera OCR)**: Direct camera viewfinder tool in the toolbar to capture and extract text directly at your cursor from real-world documents.
-- **Material 3 Expressive Styling**: Pill-shaped rounded keycaps (Belka UI), inverted top corners with a softer shadow and clean toolbar-menu transition, sunburst toolbar buttons, floating voice toolbar styling, and clipboard surfaces automatically matched to your active keyboard theme with smooth key press bounce and no exposed top margin bands, paired with Google Sans Flex typography.
-- **Native Custom Themes UI (`Theme > Custom themes`)**: Import Rboard `.pack`/`.zip` custom themes (including translucent custom themes) directly from Gboard's native Theme screen using the Android Files picker, preview them natively, switch key shapes (`Rounded` / `Default`) with full rounded keycap support, and delete imported themes in-place.
+- **Material 3 Expressive Styling**: Pill-shaped rounded keycaps (Belka UI), clean rounded top corners, sunburst toolbar buttons, floating voice toolbar styling, and clipboard surfaces automatically matched to your active keyboard theme with smooth key press bounce and no exposed top margin bands, paired with Google Sans Flex typography.
+- **Native Custom Themes UI (`Theme > Custom themes`)**: Import custom `.pack` / `.zip` theme packs directly from PixelBoard's native Theme screen using the Android Files picker, preview them natively, switch key shapes (`Rounded` / `Default`) with full rounded keycap support, and delete imported themes in-place.
 - **Proactive Suggestion Strip Undo**: 1-tap Undo button right in the suggestion strip to instantly reverse unwanted autocorrections or accidental text deletions.
+- **Neo RGB LED Keyboard Theme, Long-Press Full RGB & Swipe Animations**: Hardware-accelerated 60 FPS RGB lighting with **6 Ambient Modes** (`Neo Wave`, `Tap Wave`, `Breathing`, `Diagonal Spectrum`, `Edge Neon Glow`, `Static Neo`), **5 Reactive Key Press / Tap Animations** (`Radial Wave`, `Neon Burst`, `Row-Col Cross`, `Wave + Burst`, `Off`), **Key Long-Press Full RGB LED Overdrive** (`≥ 280ms` stationary hold illuminates the entire keyboard perimeter, matrix fill, and radial pulsewave), velocity-sensitive **Neo & Accent Swipe Trails**, **6 Neo Color Palettes** (`Neo Rainbow`, `Cyber Neo`, `Hyper Plasma`, `Emerald Matrix`, `Solar Flare`, `Single Neon`), custom Speed (`0.25x`–`3.0x`), Brightness (`20%`–`100%`), and Tap Wave Spread (`30%`–`100%`) sliders, **Neo OLED Dark Backing**, and **Auto-Pause on Battery Saver**.
+- **6 Core Productivity Gestures, Words Above Letters & Multilingual Emoji Suggestions**: Zero-conflict gesture architecture with **Swipe Up to Accept Suggestion** (left/center/right zones), toggleable **Words Above the Letters** floating completions above next-letter keys, **Swipe Left to Delete Word** (with dissolve wave visual), **Swipe Right to Select All** (with edge-to-edge sweep highlight), **Spacebar Cursor Control** (with directional neon glow pill), and **Automatic Emoji Suggestions** for English, Hinglish/Benglish (`en_in`), Hindi Devanagari, and 18+ international languages.
+- **13 Offline Stylish Unicode Fonts Switcher**: Switch instantly between **Normal**, **Bold**, **Italic**, **Bold Italic**, **Cursive Script**, **Fraktur Gothic**, **Monospace**, **Double-Struck**, **Sans Bold**, **Small Caps**, **Circled**, **Squared**, and **Bubble Filled** styles with live preview and 1-tap reset (preserves digits, punctuation, emojis, and non-Latin text).
 - **Side-by-Side Coexistence & Phenotype Baseline**: Installs as an independent package (`com.akshaykadam.pixelboard`) alongside stock Gboard with restored Phenotype baseline flags even when GMS sync is unavailable.
 
 > [!NOTE]
-> **Google Pixel Device Support**: Advanced on-device inference (**Private AICore / Astrea**) is available **only on Google Pixel devices**. Core **Rambler Natural Voice Typing**, **AI Writing Assistant**, proofreading, and tone rewrite work across all Android devices.
+> **Google Pixel Device Support**: Advanced on-device inference (**Private AICore / Astrea**) is available **only on Google Pixel devices**. Core **Rambler Natural Voice Typing**, **AI Writing Assistant**, **Neo RGB LED Theme**, proofreading, and tone rewrite work across all Android devices.
 
 ---
 
@@ -115,6 +119,7 @@ PixelBoard features a clean, minimal preference screen modeled directly after th
 - **Support All Keyboards**: Extends AI writing assistance beyond English to all keyboard layouts.
 - **Inference Backend Type**: On supported hardware, select between `GBOARD_SERVER`, `PRIVATE_INFERENCE_AICORE`, and `PRIVATE_INFERENCE_ASTREA`.
 - **Enable Advanced Voice Typing**: Unlocks the *Rambler* dictation engine in Voice typing settings.
+- **Neo RGB LED Theme**: Configure ambient RGB animations, reactive key-tap waves, color palettes, speed/brightness/spread sliders, OLED backing, and battery-saver auto-pause with an interactive live preview card.
 - **In-App Updates**: The signed PixelBoard APK includes an updater for releases from GitHub.
 - **Expressive look**: Enable rounded keycaps, rounded top corners, and sunburst toolbar buttons.
 - **Multilingual Support**: Fully localized in 20+ languages matching your device's system locale.
@@ -124,19 +129,56 @@ PixelBoard features a clean, minimal preference screen modeled directly after th
 
 ---
 
+## Neo RGB LED Keyboard Theme
+
+PixelBoard includes a touch-safe, zero-allocation **Neo RGB LED** rendering engine (`GboardNeoRgbRuntime` + `NeoRgbOverlayView`) layered cleanly over the keyboard with zero interference to typing, swipe/glide gestures, popups, or TalkBack accessibility:
+
+- **6 Ambient RGB LED Modes**: `Neo Wave`, `Tap Wave`, `Breathing`, `Diagonal Spectrum`, `Edge Neon Glow`, `Static Neo`
+- **5 Reactive Key Press / Tap Animations**: `Radial Wave`, `Neon Burst`, `Row-Col Cross`, `Wave + Burst`, `Off` (hardware-accelerated 60 FPS with a multi-touch ring buffer and zero touch-dispatch interference)
+- **6 Neo Color Palettes**: `Neo Rainbow`, `Cyber Neo`, `Hyper Plasma`, `Emerald Matrix`, `Solar Flare`, `Single Neon` (with 6 selectable neon accent presets)
+- **Custom Sliders & Controls**:
+- **Neo & Accent Swipe Trails & Gesture Animations**: Smooth tapered velocity-sensitive glide ribbons synced to Animation Speed, plus dedicated lift arcs, delete dissolve waves, select-all sweeps, and spacebar cursor glow pills.
+- **Key Long-Press Full RGB LED Overdrive**: Holding any key stationary for `≥ 280ms` lights up the full keyboard in reactive RGB spectrum contours and radial shockwaves (ramps in smoothly and fades cleanly on release).
+- **Animation Speed** (`0.25x`–`3.0x`), **LED Glow Brightness** (`20%`–`100%`), and **Tap Wave Spread** (`30%`–`100%`)
+- **Live Interactive Preview** directly inside Settings
+- **Neo OLED Dark Backing** for crisp contrast
+- **Auto-Pause on Battery Saver** to freeze continuous animation when power saving is active
+
+### Where to Configure
+Open **PixelBoard Settings → ★ Advanced settings → Neo RGB LED Theme** or **Gestures & Stylish Fonts** — every mode, palette, gesture toggle, font style, and slider applies live with no restart required.
+
+---
+
+## Features, Gestures & Stylish Unicode Fonts
+
+PixelBoard delivers all 6 core productivity gestures cleanly without interfering with Glide Typing:
+
+1. **Swipe Up to Accept Suggestion** *(default ON)*: Flick upward on left, center, or right zones to accept Slot 0, Slot 1, or Slot 2 with an upward neon lift arc animation.
+2. **Words Above the Letters** *(toggleable in Gestures & Stylish Fonts)*: Renders up to 5 non-overlapping completion pills directly above matching next-letter QWERTY keys while typing.
+3. **Swipe Left to Delete Word** *(default ON)*: Straight horizontal leftward flick deletes whole words cleanly with a neon dissolve wave while preserving curved multi-key Glide Typing.
+4. **Swipe Right to Select All** *(default ON)*: Straight horizontal rightward flick selects all text in the active input box with an edge-to-edge sweep highlight.
+5. **Spacebar Cursor Control** *(default ON)*: Hold and slide left or right along the spacebar to scrub the text cursor character-by-character with a directional glow pill.
+6. **Automatic Emoji Suggestions** *(default ON)*: Contextual emoji suggestions appear automatically in the suggestion strip for English, Hinglish/Benglish (`en_in`), Hindi Devanagari, and 18+ international scripts.
+
+### 13 Offline Stylish Unicode Fonts
+Switch live from **PixelBoard Settings → ★ Advanced settings → Gestures & Stylish Fonts** or the interactive preview toolbar badge (`Fonts`):
+- **Styles**: `Normal`, `Bold`, `Italic`, `Bold Italic`, `Cursive Script`, `Fraktur Gothic`, `Monospace`, `Double-Struck`, `Sans Bold`, `Small Caps`, `Circled`, `Squared`, `Bubble Filled`.
+- **Safe & Clean**: Transforms Latin letters (`A–Z`, `a–z`) offline while keeping numbers, punctuation, emojis, and non-Latin text intact, complete with live preview and a **1-tap Reset to Normal** button.
+
+---
+
 ## Installation Guide
 
 ### Option A: Direct Download on Your Phone (Easiest)
-1. Download [**PixelBoard Stable APK (v1.4.2, 83 MB)**](https://github.com/Akshayykadam/PixelBoard/releases/download/1.4.2/PixelBoard-1.4.2.apk) (or view the [**v1.4.2 Release Page**](https://github.com/Akshayykadam/PixelBoard/releases/tag/1.4.2)).
+1. Download [**PixelBoard Stable APK (v1.4.1, 83 MB)**](https://github.com/Akshayykadam/PixelBoard/releases/download/1.4.1/PixelBoard-1.4.1.apk) (or view the [**v1.4.1 Release Page**](https://github.com/Akshayykadam/PixelBoard/releases/tag/1.4.1)).
 2. Tap the downloaded `.apk` in your notification drawer or Downloads folder.
 3. If prompted, toggle **"Allow from this source"** and tap **Install**.
 4. Enable PixelBoard in **Settings > System > Languages & input > On-screen keyboard**.
-5. If the PixelBoard icon hasn’t appeared yet, open PixelBoard from the on-screen keyboard settings to finish setup.
 
 ### Option B: Sideload via ADB (For Developers)
 Connect your Android phone via USB with USB Debugging enabled:
 ```bash
-adb install -r PixelBoard-1.4.2.apk
+adb install -r PixelBoard-1.4.1.apk
 adb shell am force-stop com.akshaykadam.pixelboard
 ```
 *(If building from source locally, use `adb install -r output/PixelBoard.apk`)*
@@ -145,9 +187,9 @@ adb shell am force-stop com.akshaykadam.pixelboard
 You can patch your stock Gboard APK directly on your phone using **Morphe Manager**:
 1. Install **Morphe Manager** on your Android device.
 2. Get the two required files:
-   - **Patch Bundle**: [**PixelBoard.mpp**](https://github.com/Akshayykadam/PixelBoard/raw/main/patches/PixelBoard.mpp) (or versioned [**patches-1.4.2.mpp**](https://github.com/Akshayykadam/PixelBoard/releases/download/1.4.2/patches-1.4.2.mpp))
+   - **Patch Bundle**: [**PixelBoard.mpp**](https://github.com/Akshayykadam/PixelBoard/raw/main/patches/PixelBoard.mpp) (or versioned [**patches-1.4.1.mpp**](https://github.com/Akshayykadam/PixelBoard/releases/download/1.4.1/patches-1.4.1.mpp))
    - **Stock Base APK**: Download the official base bundle from [**APKMirror (Gboard 18.8.3 arm64-v8a)**](https://www.apkmirror.com/apk/google-inc/gboard/gboard-the-google-keyboard-18-8-3-1022711984-release/gboard-the-google-keyboard-18-8-3-1022711984-release-arm64-v8a-android-apk-download/).
-3. Load `PixelBoard.mpp` (or `patches-1.4.2.mpp`) as the patch source in Morphe Manager.
+3. Load `PixelBoard.mpp` (or `patches-1.4.1.mpp`) as the patch source in Morphe Manager.
 4. When Morphe offers to find the APK, choose **No, I already have it** (or select **Storage**) and pick the downloaded APKMirror `.apkm` or standalone `.apk`. Morphe verifies the original signature and merges splits when needed.
 5. Select **Package Rename**, **AI Writing Tools**, and **Advanced Voice Typing**, then tap **Patch** (leave **Signing certificate SHA-256** blank for Morphe Manager's on-device signing, or optionally set a 64-character hex digest).
 
@@ -158,13 +200,13 @@ PixelBoard Updates is available in APKs signed with the PixelBoard release key.
 
 ### Build from an APKMirror bundle
 
-Place `APKEditor.jar` in `tools/` and use the Gboard 18.8.3 arm64-v8a `.apkm` as input. The script merges the base and splits, patches the result, and signs `output/PixelBoard-18.8.3.apk` and `output/PixelBoard-1.4.2.apk`.
+Place `APKEditor.jar` in `tools/` and use the Gboard 18.8.3 arm64-v8a `.apkm` as input. The script merges the base and splits, patches the result, and signs `output/PixelBoard-18.8.3.apk` and `output/PixelBoard-1.4.1.apk`.
 
 ```bash
 ./build.sh "/path/to/gboard-18.8.3.apkm"
 ```
 
-For local builds without an explicit file argument, `./build.sh` checks `input/gboard-18.6.10-merged.apk` or `input/gboard.apk`. The published PixelBoard `1.4.2` APK is based on Gboard `18.8.3`.
+For local builds without an explicit file argument, `./build.sh` checks `input/gboard-18.6.10-merged.apk` or `input/gboard.apk`. The published PixelBoard `1.4.1` APK is based on Gboard `18.8.3`.
 
 > [!TIP]
 > You can also add PixelBoard as a custom auto-updating patch source in Morphe Manager by adding:
@@ -172,44 +214,76 @@ For local builds without an explicit file argument, `./build.sh` checks `input/g
 > https://raw.githubusercontent.com/Akshayykadam/PixelBoard/main/patches-bundle.json
 > ```
 
-### Downloads & Checksums (v1.4.2)
+### Downloads & Checksums (v1.4.1)
 
 | File | Size | SHA-256 | Download |
 | :--- | :--- | :--- | :--- |
-| `PixelBoard-1.4.2.apk` | `83 MB` | `77b23dcc7e50b6fe5686090b674365bdfc5d8995f78c9232aa78c925ffe3468e` | [Download APK](https://github.com/Akshayykadam/PixelBoard/releases/download/1.4.2/PixelBoard-1.4.2.apk) |
-| `patches-1.4.2.mpp` | `2.1 MB` | `706a63c8f2de054b06c3eeeb78ed038c47c517d51a7b1cc20c1d72b28cfee798` | [Download Patch Bundle](https://github.com/Akshayykadam/PixelBoard/releases/download/1.4.2/patches-1.4.2.mpp) |
-| `PixelBoard.mpp` (`main`) | `2.1 MB` | `706a63c8f2de054b06c3eeeb78ed038c47c517d51a7b1cc20c1d72b28cfee798` | [Raw Patch on `main`](https://github.com/Akshayykadam/PixelBoard/raw/main/patches/PixelBoard.mpp) |
+| `PixelBoard-1.4.1.apk` | `83 MB` | `5a03a7bd506bafe01cfad18323767328472194a22279f4428540c364f2a6619d` | [Download APK](https://github.com/Akshayykadam/PixelBoard/releases/download/1.4.1/PixelBoard-1.4.1.apk) |
+| `patches-1.4.1.mpp` | `2.1 MB` | `b38e919a4430ebd4e47b04c694817ffffe1314f7fe91062fe8a4fc17aa425026` | [Download Patch Bundle](https://github.com/Akshayykadam/PixelBoard/releases/download/1.4.1/patches-1.4.1.mpp) |
+| `PixelBoard.mpp` (`main`) | `2.1 MB` | `b38e919a4430ebd4e47b04c694817ffffe1314f7fe91062fe8a4fc17aa425026` | [Raw Patch on `main`](https://github.com/Akshayykadam/PixelBoard/raw/main/patches/PixelBoard.mpp) |
 
-- **Release Notes & Assets**: [PixelBoard v1.4.2 Release](https://github.com/Akshayykadam/PixelBoard/releases/tag/1.4.2)
+- **Release Notes & Assets**: [PixelBoard v1.4.1 Release](https://github.com/Akshayykadam/PixelBoard/releases/tag/1.4.1)
 - **Morphe Auto-Update Source**: `https://raw.githubusercontent.com/Akshayykadam/PixelBoard/main/patches-bundle.json`
 - **Stock Base APK (for patching)**: [Gboard 18.8.3 arm64-v8a (APKMirror)](https://www.apkmirror.com/apk/google-inc/gboard/gboard-the-google-keyboard-18-8-3-1022711984-release/gboard-the-google-keyboard-18-8-3-1022711984-release-arm64-v8a-android-apk-download/)
+
+---
+
+### Build Full APK via GitHub Actions
+
+You can compile the latest patch bundle (including **Neo RGB LED**) and generate a sanitized, aligned, and signed **`PixelBoard.apk`** directly in GitHub Actions without needing Android Studio locally:
+
+1. Obtain the stock **Gboard 18.8.3 (`arm64-v8a`)** `.apkm` or `.apk` package.
+2. Upload the `.apkm` or `.apk` file as an asset on a **published** GitHub Release in your fork (for example, tag `base-gboard`) and copy its direct binary asset download URL.
+   > [!IMPORTANT]
+   > Direct APKMirror webpage URLs are blocked by Cloudflare and return HTML instead of a binary package. Always host the stock `.apkm`/`.apk` at a direct binary download URL (such as a published GitHub Release asset).
+3. Either save that direct URL as a repository secret named **`GBOARD_APK_URL`** (**Settings → Secrets and variables → Actions → New repository secret**) for automatic builds, or paste it into the **`gboard_apk_url`** field when triggering a manual run.
+4. Go to **Actions → Build & Test PixelBoard Patches → Run workflow** to trigger a build (the workflow automatically downloads `APKEditor.jar` for `.apkm` bundles, installs Android SDK `build-tools;35.0.0`, syncs the freshly built `.mpp` to `patches/PixelBoard.mpp`, and runs `./build.sh`).
+5. From the completed workflow run's **Artifacts** section, download:
+   - **`pixelboard-full-apk`** (`output/PixelBoard.apk` + `output/patching-result.json`) for direct sideloading, or
+   - **`pixelboard-patches-bundle`** (`.mpp`) for on-device patching in **Morphe Manager**.
+
+*(Optional)* For consistent release signing across CI runs, also configure `PIXELBOARD_KEYSTORE_BASE64`, `PIXELBOARD_KEYSTORE_ALIAS`, `PIXELBOARD_KEYSTORE_PASSWORD`, and `PIXELBOARD_KEY_PASSWORD` secrets; otherwise CI auto-generates a local signing keystore cleanly.
 
 ---
 
 ## 📁 Project Structure
 
 ```text
-GBoardMod/
-├── README.md                  # Project documentation & direct download links
-├── build.sh                   # 1-click automated build & patching script (100% offline)
-├── options.json               # Patch configuration profile
+PixelBoard/
+├── .github/workflows/
+│   └── build.yml                              # CI: Gradle tests, .mpp bundle, & full APK build
+├── README.md                                  # Project documentation & setup instructions
+├── build.sh                                   # Automated build, merge, sanitize & sign script
+├── options.json                               # Patch configuration profile
 ├── patches/
-│   ├── PixelBoard.mpp         # Pre-bundled offline patch pack (~2.1 MB)
-│   ├── patches-1.4.2.mpp      # Versioned patch bundle
-│   └── patches-bundle.json    # Morphe Manager repository metadata
-├── input/
-│   └── gboard.apk             # Base stock Gboard APK / APKM (e.g. v18.8.3 Release)
-├── output/
-│   ├── PixelBoard.apk         # Compiled APK (local build output / hosted on GitHub Releases)
-│   └── patching-result.json   # Patch verification report
+│   ├── PixelBoard.mpp                         # Pre-bundled offline patch pack
+│   ├── patches-1.4.1.mpp                      # Versioned patch bundle
+│   └── patches-bundle.json                    # Morphe Manager repository metadata
+├── input/                                     # Base stock Gboard APK / APKM (gitignored)
+├── output/                                    # Compiled PixelBoard.apk & patching-result.json
 ├── tools/
-│   ├── patcher.jar            # Standalone patch compiler CLI (Java 21)
-│   └── patcher-data/          # Signing keystore & local storage
-├── LICENSE                    # GNU General Public License v3.0
-└── pixelboard-patches/        # PixelBoard patch source repository (Kotlin/Smali)
+│   ├── sanitize_apk_resources.py              # Stock XML restoration, zipalign & apksigner
+│   ├── patcher.jar                            # Standalone patch compiler CLI (Java 21)
+│   └── patcher-data/                          # Signing keystore & local storage
+├── src/                                       # Local React/Vite web preview simulator & Neo RGB UI
+├── server.ts                                  # Express backend serving repo metadata & previews
+├── package.json                               # Web simulator dependencies & scripts
+├── LICENSE                                    # GNU General Public License v3.0
+└── pixelboard-patches/                        # PixelBoard patch source workspace (Java/Kotlin)
     ├── gradle/
-    ├── patches/               # Patch definitions & Kotlin bytecode modifications
-    └── extensions/            # Extension APK bytecode & runtime hooks
+    ├── patches/                               # Morphe patch definitions & bytecode hooks
+    └── extensions/extension/src/main/java/.../
+        ├── emoji/
+        │   └── PixelBoardEmojiSuggester.java       # Offline EN / EN-IN (Hinglish/Benglish) / HI / i18n emoji suggester
+        └── keyboard/
+            ├── GboardNeoRgbRuntime.java            # 60 FPS Neo RGB, long-press overdrive & swipe FX engine
+            ├── NeoRgbOverlayView.java              # Touch-safe zero-allocation Canvas LED & gesture overlay
+            ├── GboardNeoRgbSettings.java           # Persistent Neo RGB preferences & defaults
+            ├── GboardNeoRgbSettingsFeature.java    # Live preview & Neo RGB Advanced Settings UI
+            ├── PixelBoardGesturesRuntime.java      # Zero-conflict 6-gesture classifier & preferences
+            ├── PixelBoardGesturesSettingsFeature.java # Gestures & 13 Stylish Unicode Fonts settings UI
+            ├── PixelBoardKeyWordOverlay.java       # Non-adjacent "Words above the letters" pill engine
+            └── PixelBoardUnicodeFonts.java         # Offline 13-style Unicode font transformer & reset
 ```
 
 ---
