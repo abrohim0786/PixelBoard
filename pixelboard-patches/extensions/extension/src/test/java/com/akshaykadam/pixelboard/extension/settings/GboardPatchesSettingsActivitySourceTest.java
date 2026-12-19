@@ -219,7 +219,7 @@ public final class GboardPatchesSettingsActivitySourceTest {
                 "src/main/java/com/akshaykadam/pixelboard/extension/settings/"
                         + "GboardPatchesSettingsActivity.java");
         String homeScreen = extractMethod(
-                source, "private GboardPatchesSettingsContract.Screen buildHomeScreen(");
+                source, "private GboardPatchesSettingsContract.Screen buildRootScreen()");
 
         Assert.assertTrue(homeScreen.contains("R.string.gboard_patches_gestures_title"));
         Assert.assertTrue(homeScreen.contains("this::openGesturesSettingsFeature"));
