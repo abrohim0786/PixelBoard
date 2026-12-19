@@ -119,6 +119,11 @@ jobs:
           name: pixelboard-patches-bundle
           path: pixelboard-patches/patches/build/libs/*.mpp
 
+      - name: Install Android SDK Build-Tools (35.0.0)
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager "build-tools;35.0.0"
+
       - name: Resolve Stock Gboard Base APK/APKM
         id: base_apk
         env:
@@ -127,21 +132,115 @@ jobs:
           mkdir -p input
           DEST_PATH=""
           URL_ERROR=""
+          HAD_EXPLICIT_SOURCE=false
+
+          AAPT2_BIN="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}/build-tools/35.0.0/aapt2"
+          if [[ ! -x "$AAPT2_BIN" ]]; then
+            AAPT2_BIN="$(command -v aapt2 || true)"
+          fi
+          export AAPT2_BIN
+
+          validate_base_package() {
+            python3 - "$1" <<'PY'
+          import json
+          import os
+          import re
+          import shutil
+          import subprocess
+          import sys
+          import tempfile
+          import zipfile
+
+          path = sys.argv[1]
+          if not path or not os.path.isfile(path) or os.path.getsize(path) == 0:
+              print("INVALID|Base package is missing or empty.")
+              sys.exit(0)
+
+          if not zipfile.is_zipfile(path):
+              with open(path, "rb") as fh:
+                  head = fh.read(200)
+              looks_html = b"<html" in head.lower() or b"<!doctype" in head.lower()
+              kind = "HTML/Cloudflare/404 webpage" if looks_html else "non-ZIP binary payload"
+              print(f"INVALID|File is a {kind}, not a valid .apk/.apkm ZIP archive. First bytes: {head[:80]!r}")
+              sys.exit(0)
+
+          with zipfile.ZipFile(path, "r") as zf:
+              names = zf.namelist()
+              apk_members = [n for n in names if n.lower().endswith(".apk")]
+              is_split_bundle = len(apk_members) > 0
+
+          supported = []
+          list_path = "patches/patches-list.json"
+          if os.path.isfile(list_path):
+              with open(list_path, "r", encoding="utf-8") as fh:
+                  catalog = json.load(fh)
+              seen = set()
+              for patch in catalog.get("patches", []):
+                  versions = patch.get("compatiblePackages", {}).get("com.google.android.inputmethod.latin", [])
+                  for ver in versions:
+                      if ver not in seen:
+                          seen.add(ver)
+                          supported.append(ver)
+
+          aapt2 = os.environ.get("AAPT2_BIN", "")
+          detected_ver = ""
+          if aapt2 and os.path.isfile(aapt2):
+              def run_badging(apk_file):
+                  proc = subprocess.run(
+                      [aapt2, "dump", "badging", apk_file],
+                      capture_output=True,
+                      text=True,
+                      check=False,
+                  )
+                  match = re.search(r"versionName='([^']+)'", proc.stdout or "")
+                  return match.group(1) if match else ""
+
+              if is_split_bundle:
+                  with tempfile.TemporaryDirectory() as tmpdir:
+                      with zipfile.ZipFile(path, "r") as zf:
+                          base_candidates = [n for n in apk_members if os.path.basename(n).lower() == "base.apk"]
+                          if not base_candidates:
+                              base_candidates = [n for n in apk_members if "com.google.android.inputmethod.latin" in os.path.basename(n).lower()]
+                          if not base_candidates:
+                              base_candidates = sorted(apk_members, key=lambda n: zf.getinfo(n).file_size, reverse=True)
+                          chosen = base_candidates[0]
+                          extracted = zf.extract(chosen, tmpdir)
+                          detected_ver = run_badging(extracted)
+              else:
+                  detected_ver = run_badging(path)
+
+          if supported:
+              if not detected_ver:
+                  print("INVALID|Could not extract versionName from base APK using aapt2.")
+                  sys.exit(0)
+              if detected_ver not in supported:
+                  print(f"UNSUPPORTED|{detected_ver}")
+                  sys.exit(0)
+
+          target = "input/gboard.apkm" if is_split_bundle else "input/gboard.apk"
+          if os.path.abspath(path) != os.path.abspath(target):
+              if os.path.exists(target):
+                  os.remove(target)
+              shutil.move(path, target)
+          print(f"OK|{target}|{detected_ver or 'unknown'}")
+          PY
+          }
 
           if [[ -z "${APK_URL:-}" ]]; then
             if [[ -s "input/gboard.apkm" ]]; then
               DEST_PATH="input/gboard.apkm"
+              HAD_EXPLICIT_SOURCE=true
               echo "ℹ️ Using existing local input/gboard.apkm."
             elif [[ -s "input/gboard.apk" ]]; then
               DEST_PATH="input/gboard.apk"
+              HAD_EXPLICIT_SOURCE=true
               echo "ℹ️ Using existing local input/gboard.apk."
             else
-              echo "::notice title=Full APK Build Skipped::Set the GBOARD_APK_URL repository secret or pass gboard_apk_url in Run workflow to produce pixelboard-full-apk."
-              echo "has_apk=false" >> "$GITHUB_OUTPUT"
-              echo "apk_path=" >> "$GITHUB_OUTPUT"
-              exit 0
+              URL_ERROR="No GBOARD_APK_URL secret, gboard_apk_url input, or local input/gboard.apk[m] provided."
+              echo "ℹ️ $URL_ERROR"
             fi
           else
+            HAD_EXPLICIT_SOURCE=true
             URL_PATH="${APK_URL%%\?*}"
             if [[ "${URL_PATH,,}" == *.apkm ]]; then
               DEST_PATH="input/gboard.apkm"
@@ -156,47 +255,28 @@ jobs:
             fi
           fi
 
-          CHECK_RESULT=$(python3 - "$DEST_PATH" <<'PY'
-          import os
-          import sys
-          import zipfile
-
-          path = sys.argv[1]
-          if not path or not os.path.isfile(path) or os.path.getsize(path) == 0:
-              print("INVALID|Downloaded base package is missing or empty.")
-              sys.exit(0)
-
-          if not zipfile.is_zipfile(path):
-              with open(path, "rb") as fh:
-                  head = fh.read(200)
-              looks_html = b"<html" in head.lower() or b"<!doctype" in head.lower()
-              kind = "HTML/Cloudflare/404 webpage" if looks_html else "non-ZIP binary payload"
-              print(f"INVALID|File is a {kind}, not a valid .apk/.apkm ZIP archive. First bytes: {head[:80]!r}")
-              sys.exit(0)
-
-          with zipfile.ZipFile(path, "r") as zf:
-              names = zf.namelist()
-              is_split_bundle = any(name.lower().endswith(".apk") for name in names)
-
-          target = "input/gboard.apkm" if is_split_bundle else "input/gboard.apk"
-          if path != target:
-              os.replace(path, target)
-          print(f"OK|{target}")
-          PY
-          )
+          CHECK_RESULT=""
+          if [[ -z "$URL_ERROR" && -n "$DEST_PATH" ]]; then
+            CHECK_RESULT=$(validate_base_package "$DEST_PATH")
+            if [[ "$CHECK_RESULT" == UNSUPPORTED\|* ]]; then
+              DETECTED_VER="${CHECK_RESULT#UNSUPPORTED|}"
+              URL_ERROR="Downloaded Gboard version ${DETECTED_VER} is not supported by current patches (latest supported: 18.8.3); falling back to pinned 18.8.3."
+            fi
+          fi
 
           if [[ "$CHECK_RESULT" == INVALID\|* ]] || [[ -n "$URL_ERROR" ]]; then
             REASON="${URL_ERROR:-${CHECK_RESULT#INVALID|}}"
             echo "⚠️ Primary base Gboard source failed: $REASON"
-            rm -f "$DEST_PATH"
+            if [[ -n "$DEST_PATH" ]]; then
+              rm -f "$DEST_PATH"
+            fi
 
             FALLBACK_OK=false
-            if [[ -n "${APK_URL:-}" ]]; then
-              echo "🔄 Attempting automatic fallback download of Gboard 18.8.3 via EFForg/apkeep..."
-              APKEEP_DIR=$(mktemp -d)
-              APKEEP_OUT="$APKEEP_DIR/out"
-              mkdir -p "$APKEEP_OUT"
-              APKEEP_URL=$(python3 - <<'PY'
+            echo "🔄 Attempting automatic fallback download of pinned Gboard (18.8.3 / 18.6.10) via EFForg/apkeep..."
+            APKEEP_DIR=$(mktemp -d)
+            APKEEP_OUT="$APKEEP_DIR/out"
+            mkdir -p "$APKEEP_OUT"
+            APKEEP_URL=$(python3 - <<'PY'
           import json
           import os
           import sys
@@ -219,65 +299,78 @@ jobs:
           except Exception:
               pass
           PY
-              )
+            )
 
-              if [[ -n "$APKEEP_URL" ]]; then
-                APKEEP_DL="$APKEEP_DIR/apkeep-asset"
-                if curl -fsSL --retry 2 "$APKEEP_URL" -o "$APKEEP_DL"; then
-                  if [[ "$APKEEP_URL" == *.tar.gz ]] || [[ "$APKEEP_URL" == *.tgz ]]; then
-                    tar -xzf "$APKEEP_DL" -C "$APKEEP_DIR" || true
-                    APKEEP_BIN=$(find "$APKEEP_DIR" -type f -name 'apkeep*' | head -n 1 || true)
-                  else
-                    APKEEP_BIN="$APKEEP_DL"
-                  fi
-                  if [[ -n "${APKEEP_BIN:-}" && -f "$APKEEP_BIN" ]]; then
-                    chmod +x "$APKEEP_BIN"
-                    VERSIONS_LIST=$("$APKEEP_BIN" -l -a com.google.android.inputmethod.latin -d apk-pure 2>/dev/null || true)
-                    TARGET_VER=$(printf '%s\n' "$VERSIONS_LIST" | grep -E '18\.8\.3' | head -n 1 | tr -d '[:space:]' || true)
-                    for ver in ${TARGET_VER:-} "18.8.3.1022711984-release" "18.8.3"; do
-                      "$APKEEP_BIN" -a "com.google.android.inputmethod.latin@${ver}" -d apk-pure "$APKEEP_OUT" >/dev/null 2>&1 || true
-                      CANDIDATE=$(find "$APKEEP_OUT" -type f \( -name '*.apk' -o -name '*.xapk' -o -name '*.apkm' \) | head -n 1 || true)
-                      if [[ -n "$CANDIDATE" ]]; then
-                        break
-                      fi
-                    done
-
-                    if [[ -n "${CANDIDATE:-}" && -s "$CANDIDATE" ]]; then
-                      FB_CHECK=$(python3 - "$CANDIDATE" <<'PY'
-          import os
-          import shutil
+            if [[ -n "$APKEEP_URL" ]]; then
+              APKEEP_DL="$APKEEP_DIR/apkeep-asset"
+              if curl -fsSL --retry 2 "$APKEEP_URL" -o "$APKEEP_DL"; then
+                if [[ "$APKEEP_URL" == *.tar.gz ]] || [[ "$APKEEP_URL" == *.tgz ]]; then
+                  tar -xzf "$APKEEP_DL" -C "$APKEEP_DIR" || true
+                  APKEEP_BIN=$(find "$APKEEP_DIR" -type f -name 'apkeep*' | head -n 1 || true)
+                else
+                  APKEEP_BIN="$APKEEP_DL"
+                fi
+                if [[ -n "${APKEEP_BIN:-}" && -f "$APKEEP_BIN" ]]; then
+                  chmod +x "$APKEEP_BIN"
+                  VERSIONS_LIST=$("$APKEEP_BIN" -l -a com.google.android.inputmethod.latin -d apk-pure 2>/dev/null || true)
+                  CANDIDATE_VERSIONS=$(python3 - "$VERSIONS_LIST" <<'PY'
+          import re
           import sys
-          import zipfile
 
-          src = sys.argv[1]
-          if not zipfile.is_zipfile(src):
-              print("INVALID|apkeep output is not a valid ZIP archive.")
-              sys.exit(0)
-          with zipfile.ZipFile(src, "r") as zf:
-              is_split = any(name.lower().endswith(".apk") for name in zf.namelist())
-          dest = "input/gboard.apkm" if is_split else "input/gboard.apk"
-          shutil.move(src, dest)
-          print(f"OK|{dest}")
+          raw = sys.argv[1] if len(sys.argv) > 1 else ""
+          tokens = [t.strip() for t in re.split(r"[\s,|]+", raw) if t.strip()]
+          preferred_1883 = [t for t in tokens if "18.8.3" in t]
+          preferred_18610 = [t for t in tokens if "18.6.10" in t]
+          fallbacks = [
+              "18.8.3.1022711984-release-arm64-v8a",
+              "18.8.3.1022711984-release",
+              "18.8.3",
+              "18.6.10.1002251336-release-arm64-v8a",
+              "18.6.10.1002251336-release",
+              "18.6.10",
+          ]
+          seen = set()
+          for ver in preferred_1883 + fallbacks[:3] + preferred_18610 + fallbacks[3:]:
+              if ver not in seen:
+                  seen.add(ver)
+                  print(ver)
           PY
-                      )
+                  )
+                  while IFS= read -r ver; do
+                    [[ -z "$ver" ]] && continue
+                    rm -rf "${APKEEP_OUT:?}"/*
+                    echo "   • Trying apkeep version: ${ver}"
+                    "$APKEEP_BIN" -a "com.google.android.inputmethod.latin@${ver}" -d apk-pure "$APKEEP_OUT" >/dev/null 2>&1 || true
+                    CANDIDATE=$(find "$APKEEP_OUT" -type f \( -name '*.apk' -o -name '*.xapk' -o -name '*.apkm' \) | head -n 1 || true)
+                    if [[ -n "${CANDIDATE:-}" && -s "$CANDIDATE" ]]; then
+                      FB_CHECK=$(validate_base_package "$CANDIDATE")
                       if [[ "$FB_CHECK" == OK\|* ]]; then
-                        FINAL_PATH="${FB_CHECK#OK|}"
+                        IFS='|' read -r _ FINAL_PATH DETECTED_VER <<< "$FB_CHECK"
                         FALLBACK_OK=true
-                        echo "✅ Fallback succeeded via apkeep -> $FINAL_PATH"
+                        echo "✅ Fallback succeeded via apkeep (${ver}, versionName=${DETECTED_VER}) -> $FINAL_PATH"
+                        break
+                      else
+                        echo "   • Rejected apkeep candidate ${ver}: $FB_CHECK"
                       fi
                     fi
-                  fi
+                  done <<< "$CANDIDATE_VERSIONS"
                 fi
               fi
-              rm -rf "$APKEEP_DIR"
             fi
+            rm -rf "$APKEEP_DIR"
 
             if [[ "$FALLBACK_OK" != "true" ]]; then
+              if [[ "$HAD_EXPLICIT_SOURCE" != "true" ]]; then
+                echo "::notice title=Full APK Build Skipped::Set the GBOARD_APK_URL repository secret or pass gboard_apk_url in Run workflow to produce pixelboard-full-apk."
+                echo "has_apk=false" >> "$GITHUB_OUTPUT"
+                echo "apk_path=" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
               {
                 echo "## ❌ Stock Gboard Base APK Download Failed"
                 echo ""
                 echo "- **Reason**: ${REASON}"
-                echo "- **Fallback**: Automatic \`EFForg/apkeep\` download of Gboard \`18.8.3\` (\`arm64-v8a\`) could not retrieve a valid package."
+                echo "- **Fallback**: Automatic \`EFForg/apkeep\` download of pinned Gboard \`18.8.3\` / \`18.6.10\` (\`arm64-v8a\`) could not retrieve a supported package."
                 echo "- **Compiled Patches**: Your latest \`.mpp\` bundle is still safe and uploaded as artifact \`pixelboard-patches-bundle\`."
                 echo ""
                 echo "### How to Fix Full APK Builds"
@@ -289,7 +382,8 @@ jobs:
               exit 1
             fi
           else
-            FINAL_PATH="${CHECK_RESULT#OK|}"
+            IFS='|' read -r _ FINAL_PATH DETECTED_VER <<< "$CHECK_RESULT"
+            echo "ℹ️ Verified supported Gboard versionName=${DETECTED_VER}"
           fi
 
           echo "✅ Verified base package at $FINAL_PATH"
@@ -390,12 +484,6 @@ jobs:
           else
             echo "ℹ️ PIXELBOARD_KEYSTORE_BASE64 not set; build.sh will auto-generate a local keystore."
           fi
-
-      - name: Install Android SDK Build-Tools (35.0.0)
-        if: steps.base_apk.outputs.has_apk == 'true'
-        run: |
-          yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager "build-tools;35.0.0"
 
       - name: Build & Sign Full PixelBoard APK
         if: steps.base_apk.outputs.has_apk == 'true'
