@@ -53,13 +53,14 @@ public final class PixelBoardGesturesRuntime {
     public static final boolean DEFAULT_SPACEBAR_CURSOR = true;
     public static final boolean DEFAULT_AUTO_EMOJI_SUGGEST = true;
 
-    public static final float SWIPE_UP_THRESHOLD_DP = 32f;
-    public static final float SWIPE_UP_VERTICAL_DOMINANCE = 1.05f;
-    public static final float HORIZONTAL_BAND_DP = 40f;
-    public static final float SWIPE_DELETE_THRESHOLD_DP = 65f;
-    public static final float SWIPE_SELECT_ALL_THRESHOLD_DP = 75f;
-    public static final float HORIZONTAL_DOMINANCE_RATIO = 1.5f;
-    public static final float SPACEBAR_CURSOR_ENGAGE_DP = 27f;
+    public static final float SWIPE_UP_THRESHOLD_DP = 34f;
+    public static final float SWIPE_UP_VERTICAL_DOMINANCE = 1.35f;
+    public static final float HORIZONTAL_BAND_DP = 42f;
+    public static final float SWIPE_DELETE_THRESHOLD_DP = 60f;
+    public static final float SWIPE_SELECT_ALL_THRESHOLD_DP = 72f;
+    public static final float HORIZONTAL_DOMINANCE_RATIO = 1.8f;
+    public static final float SPACEBAR_CURSOR_ENGAGE_DP = 16f;
+    public static final int MAX_HORIZONTAL_FLICK_KEYS = 6;
 
     public enum GestureOrigin {
         KEY,
@@ -106,6 +107,33 @@ public final class PixelBoardGesturesRuntime {
             new WeakReference<InputConnection>(null);
     private static volatile EditorInfo activeEditorInfo;
     private static volatile List<String> latestCandidates = Collections.emptyList();
+    private static volatile String latestComposingWord = "";
+
+    private static final String[] OFFLINE_COMMON_WORDS = new String[] {
+            "about", "above", "accha", "after", "again", "always", "amazing", "android",
+            "answer", "anything", "awesome", "badhiya", "badiya", "because", "believe",
+            "better", "bhai", "bhaiya", "bhalo", "bhalobashi", "birthday", "biryani",
+            "bolna", "bondhu", "brother", "called", "chai", "chahiye", "chalo", "change",
+            "coffee", "coming", "congrats", "congratulations", "could", "cricket",
+            "diwali", "doing", "dost", "duniya", "everything", "excited", "family",
+            "feeling", "first", "flower", "friend", "funny", "gaming", "ghar", "going",
+            "good", "great", "gussa", "happy", "happen", "hasi", "heart", "hello",
+            "help", "helping", "hindi", "hinglish", "holi", "home", "hungry", "idea",
+            "india", "ishq", "just", "kaise", "karna", "keyboard", "khabar", "khana",
+            "khush", "khushi", "know", "laugh", "like", "little", "looking", "love",
+            "lovely", "making", "mast", "maybe", "mazak", "message", "might", "money",
+            "morning", "movie", "mubarak", "music", "nahi", "namaste", "never", "night",
+            "nothing", "okay", "paani", "paisa", "party", "people", "perfect", "phone",
+            "photo", "pixel", "pixelboard", "pizza", "please", "point", "pretty",
+            "project", "pyaar", "pyar", "raat", "rain", "ready", "really", "reply",
+            "right", "rocket", "samosa", "school", "should", "shukriya", "sleep",
+            "smile", "something", "sorry", "start", "still", "subah", "super", "sweet",
+            "thank", "thanks", "theek", "their", "there", "these", "thik", "thing",
+            "think", "three", "through", "time", "tired", "today", "together",
+            "tomorrow", "tonight", "travel", "tumhe", "understand", "update", "using",
+            "video", "water", "welcome", "where", "which", "while", "without", "word",
+            "words", "work", "working", "world", "would", "write", "yaar", "zabardast"
+    };
 
     private PixelBoardGesturesRuntime() {
     }
@@ -208,7 +236,8 @@ public final class PixelBoardGesturesRuntime {
 
     public static boolean isAnyGestureOrOverlayFeatureActive(Context context) {
         return isAnyGestureAnimationActive(context)
-                || isWordsAboveLettersEnabled(context);
+                || isWordsAboveLettersEnabled(context)
+                || isAutoEmojiSuggestEnabled(context);
     }
 
     public static int countEnabledGestures(SharedPreferences prefs) {
@@ -392,6 +421,7 @@ public final class PixelBoardGesturesRuntime {
      */
     public static void onFinishInput() {
         latestCandidates = Collections.emptyList();
+        latestComposingWord = "";
         activeEditorInfo = null;
         activeInputConnectionRef = new WeakReference<InputConnection>(null);
     }
@@ -464,11 +494,40 @@ public final class PixelBoardGesturesRuntime {
         }
         try {
             boolean result = ic.commitText(transformed, newCursorPosition);
+            latestComposingWord = "";
             GboardNeoRgbRuntime.refreshWordOverlaysOnActiveViews();
             return result;
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    /**
+     * Drop-in replacement wrapper for {@link InputConnection#setComposingText(CharSequence, int)}
+     * invoked from Gboard bytecode. Captures the active {@link InputConnection} and tracks the
+     * live composing word mid-keystroke so Words above the letters and Auto-Emoji pills update
+     * immediately without interfering with Gboard's prediction or autocorrect pipeline.
+     */
+    public static boolean setComposingTextWithLiveTracking(
+            InputConnection ic,
+            CharSequence text,
+            int newCursorPosition) {
+        if (ic == null) {
+            return false;
+        }
+        activeInputConnectionRef = new WeakReference<InputConnection>(ic);
+        latestComposingWord = extractTrailingWord(text);
+        try {
+            boolean result = ic.setComposingText(text, newCursorPosition);
+            GboardNeoRgbRuntime.refreshWordOverlaysOnActiveViews();
+            return result;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static String getLatestComposingWord() {
+        return latestComposingWord;
     }
 
     public static void updateLatestCandidates(List<String> candidates) {
@@ -491,43 +550,124 @@ public final class PixelBoardGesturesRuntime {
         return latestCandidates;
     }
 
+    /**
+     * Resolves active candidate words for {@code prefix}, preferring live hooked candidates
+     * from Gboard, then scanning visible top candidate strip views, and finally falling back
+     * to a lightweight offline English + Hinglish prefix-completion list so Words above the
+     * letters and Swipe up to accept always work reliably.
+     */
+    public static List<String> resolveCandidatesForPrefix(String prefix) {
+        List<String> live = latestCandidates;
+        if (live != null && !live.isEmpty()) {
+            return live;
+        }
+        String trimmedPrefix = prefix == null ? "" : prefix.trim();
+        String foldedPrefix = trimmedPrefix.toLowerCase(Locale.US);
+
+        List<String> resolved = new ArrayList<String>(8);
+        try {
+            List<String> stripWords = GboardNeoRgbRuntime.scanTopStripCandidates();
+            if (stripWords != null && !stripWords.isEmpty()) {
+                for (int i = 0; i < stripWords.size(); i++) {
+                    String word = stripWords.get(i);
+                    if (word == null || word.isEmpty()) {
+                        continue;
+                    }
+                    if (!containsIgnoreCase(resolved, word)) {
+                        resolved.add(word);
+                    }
+                    if (resolved.size() >= 8) {
+                        break;
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        if (!foldedPrefix.isEmpty() && resolved.size() < 8) {
+            for (int i = 0; i < OFFLINE_COMMON_WORDS.length; i++) {
+                String word = OFFLINE_COMMON_WORDS[i];
+                if (word.startsWith(foldedPrefix)
+                        && word.length() > foldedPrefix.length()
+                        && !containsIgnoreCase(resolved, word)) {
+                    resolved.add(matchLeadingCase(trimmedPrefix, word));
+                    if (resolved.size() >= 8) {
+                        break;
+                    }
+                }
+            }
+        }
+
+        if (resolved.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return Collections.unmodifiableList(resolved);
+    }
+
+    private static boolean containsIgnoreCase(List<String> list, String value) {
+        String folded = value.toLowerCase(Locale.US);
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).toLowerCase(Locale.US).equals(folded)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String matchLeadingCase(String prefix, String candidate) {
+        if (prefix.isEmpty() || candidate.isEmpty()) {
+            return candidate;
+        }
+        if (Character.isUpperCase(prefix.charAt(0))) {
+            return Character.toUpperCase(candidate.charAt(0)) + candidate.substring(1);
+        }
+        return candidate;
+    }
+
     public static String extractCurrentTypedPrefix() {
         return extractCurrentTypedPrefix(resolveActiveInputConnection());
     }
 
     public static String extractCurrentTypedPrefix(InputConnection ic) {
-        if (ic == null) {
-            return "";
-        }
-        try {
-            CharSequence before = ic.getTextBeforeCursor(48, 0);
-            if (before == null || before.length() == 0) {
-                return "";
-            }
-            int end = before.length();
-            int start = end;
-            while (start > 0) {
-                int cp = Character.codePointBefore(before, start);
-                if (Character.isLetter(cp) || cp == '\'') {
-                    start -= Character.charCount(cp);
-                } else {
-                    break;
+        if (ic != null) {
+            try {
+                CharSequence before = ic.getTextBeforeCursor(48, 0);
+                String extracted = extractTrailingWord(before);
+                if (!extracted.isEmpty()) {
+                    return extracted;
                 }
+            } catch (Throwable ignored) {
             }
-            return before.subSequence(start, end).toString();
-        } catch (Throwable ignored) {
+        }
+        String composing = latestComposingWord;
+        return composing != null ? composing : "";
+    }
+
+    private static String extractTrailingWord(CharSequence text) {
+        if (text == null || text.length() == 0) {
             return "";
         }
+        int end = text.length();
+        int start = end;
+        while (start > 0) {
+            int cp = Character.codePointBefore(text, start);
+            if (Character.isLetter(cp) || cp == '\'') {
+                start -= Character.charCount(cp);
+            } else {
+                break;
+            }
+        }
+        return text.subSequence(start, end).toString();
     }
 
     /**
      * Classifies a completed or in-progress gesture strictly separating Glide Typing
-     * from straight-band flicks:
+     * from straight single-direction flicks:
      * <ul>
-     *   <li>Spacebar drag (&ge; 27dp horizontal) -&gt; {@link GestureAction#SPACEBAR_CURSOR}</li>
-     *   <li>Upward flick (dy &le; -32dp, |dy| &gt; |dx| * 1.05) -&gt; Left/Center/Right accept slot</li>
-     *   <li>Leftward straight flick (dx &le; -65dp, |dy| &le; 40dp, |dx| &gt; |dy| * 1.5, &le;2 distinct keys) -&gt; Delete word</li>
-     *   <li>Rightward straight flick (dx &ge; +75dp, |dy| &le; 40dp, |dx| &gt; |dy| * 1.5, &le;2 distinct keys) -&gt; Select all</li>
+     *   <li>Spacebar drag (&ge; 16dp horizontal) -&gt; {@link GestureAction#SPACEBAR_CURSOR}</li>
+     *   <li>Upward flick (dy &le; -34dp, |dy| &gt; |dx| * 1.35, no reversal) -&gt; Left/Center/Right accept slot</li>
+     *   <li>Leftward straight flick (dx &le; -60dp, |dy| &le; 42dp, |dx| &gt; |dy| * 1.8, &le;6 distinct keys, no reversal) -&gt; Delete word</li>
+     *   <li>Rightward straight flick (dx &ge; +72dp, |dy| &le; 42dp, |dx| &gt; |dy| * 1.8, &le;6 distinct keys, no reversal) -&gt; Select all</li>
      *   <li>Curved/multi-key drag -&gt; {@link GestureAction#GLIDE_TYPING}</li>
      * </ul>
      */
@@ -559,8 +699,7 @@ public final class PixelBoardGesturesRuntime {
         if (cfg.swipeUpAccept
                 && dy <= -(SWIPE_UP_THRESHOLD_DP * d)
                 && absDy > absDx * SWIPE_UP_VERTICAL_DOMINANCE
-                && !hasHorizontalReversal
-                && distinctKeysTraversed <= 2) {
+                && !hasHorizontalReversal) {
             float fraction = viewWidth > 0 ? Math.max(0f, Math.min(1f, startX / viewWidth)) : 0.5f;
             if (fraction < 0.33f) {
                 return GestureAction.SWIPE_UP_ACCEPT_LEFT;
@@ -573,7 +712,7 @@ public final class PixelBoardGesturesRuntime {
 
         boolean inHorizontalBand = absDy <= HORIZONTAL_BAND_DP * d
                 && absDx > absDy * HORIZONTAL_DOMINANCE_RATIO;
-        if (inHorizontalBand && !hasHorizontalReversal && distinctKeysTraversed <= 2) {
+        if (inHorizontalBand && !hasHorizontalReversal && distinctKeysTraversed <= MAX_HORIZONTAL_FLICK_KEYS) {
             if (cfg.swipeDeleteWord && dx <= -(SWIPE_DELETE_THRESHOLD_DP * d)) {
                 return GestureAction.SWIPE_DELETE_WORD;
             }
@@ -669,7 +808,11 @@ public final class PixelBoardGesturesRuntime {
                 if (deleteChars <= 0) {
                     return false;
                 }
-                return ic.deleteSurroundingText(deleteChars, 0);
+                boolean deleted = ic.deleteSurroundingText(deleteChars, 0);
+                if (deleted) {
+                    latestComposingWord = "";
+                }
+                return deleted;
             } finally {
                 ic.endBatchEdit();
             }
@@ -690,16 +833,23 @@ public final class PixelBoardGesturesRuntime {
         if (ic == null) {
             return false;
         }
+        Context ctx = GboardPatchesSettings.resolveApplicationContext();
+        String currentPrefix = extractCurrentTypedPrefix(ic);
         List<String> candidates = latestCandidates;
         String chosen = null;
         if (candidates != null && !candidates.isEmpty()) {
             int clamped = Math.max(0, Math.min(candidates.size() - 1, slotIndex));
             chosen = candidates.get(clamped);
         }
-        Context ctx = GboardPatchesSettings.resolveApplicationContext();
-        String currentPrefix = extractCurrentTypedPrefix(ic);
         if ((chosen == null || chosen.isEmpty()) && slotIndex >= 2) {
             chosen = GboardCandidateEmojiRuntime.suggestContextualEmoji(ctx, currentPrefix, "en_in");
+        }
+        if (chosen == null || chosen.isEmpty()) {
+            candidates = resolveCandidatesForPrefix(currentPrefix);
+            if (!candidates.isEmpty()) {
+                int clamped = Math.max(0, Math.min(candidates.size() - 1, slotIndex));
+                chosen = candidates.get(clamped);
+            }
         }
         if (chosen == null || chosen.isEmpty()) {
             return false;
@@ -731,10 +881,13 @@ public final class PixelBoardGesturesRuntime {
                         ic.deleteSurroundingText(refreshedPrefix.length(), 0);
                     }
                 } else if (appendEmojiOnly) {
-                    ic.commitText(" " + out + " ", 1);
-                    return true;
+                    boolean committed = ic.commitText(" " + out + " ", 1);
+                    latestComposingWord = "";
+                    return committed;
                 }
-                return ic.commitText(out + " ", 1);
+                boolean committed = ic.commitText(out + " ", 1);
+                latestComposingWord = "";
+                return committed;
             } finally {
                 ic.endBatchEdit();
             }

@@ -605,13 +605,131 @@ public final class GboardNeoRgbRuntime {
         return new TouchZoneInfo(origin, hitLeaf);
     }
 
+    private static final String[][] QWERTY_FALLBACK_ROWS = new String[][] {
+            { "q", "w", "e", "r", "t", "y", "u", "i", "o", "p" },
+            { "a", "s", "d", "f", "g", "h", "j", "k", "l" },
+            { "z", "x", "c", "v", "b", "n", "m" }
+    };
+
+    /**
+     * Computes a clean 3-row QWERTY slot grid covering {@code (overlayW, overlayH)} so
+     * "Words above the letters" always renders accurately above letter keys even when
+     * obfuscated Gboard view hierarchies yield fewer than 18 detectable key views.
+     */
+    static List<PixelBoardKeyWordOverlay.KeySlot> buildFallbackQwertySlots(int overlayW, int overlayH) {
+        if (overlayW <= 0 || overlayH <= 0) {
+            return Collections.emptyList();
+        }
+        List<PixelBoardKeyWordOverlay.KeySlot> slots = new ArrayList<PixelBoardKeyWordOverlay.KeySlot>(26);
+        float keyStepX = overlayW / 10f;
+        float[] rowTopFractions = new float[] { 0.04f, 0.28f, 0.52f };
+        float[] rowIndentKeys = new float[] { 0.5f, 1.0f, 2.0f };
+        for (int r = 0; r < QWERTY_FALLBACK_ROWS.length; r++) {
+            String[] row = QWERTY_FALLBACK_ROWS[r];
+            float topY = overlayH * rowTopFractions[r];
+            for (int c = 0; c < row.length; c++) {
+                float cx = (c + rowIndentKeys[r]) * keyStepX;
+                slots.add(new PixelBoardKeyWordOverlay.KeySlot(row[c], r, c, cx, topY));
+            }
+        }
+        return slots;
+    }
+
+    /**
+     * Scans visible TextViews just above an active keyboard overlay to recover live Gboard
+     * candidate strip words when candidate reordering hooks are bypassed.
+     */
+    public static List<String> scanTopStripCandidates() {
+        try {
+            NeoRgbOverlayView anchor = null;
+            synchronized (overlaysByHost) {
+                for (WeakReference<NeoRgbOverlayView> ref : overlaysByHost.values()) {
+                    NeoRgbOverlayView candidate = ref == null ? null : ref.get();
+                    if (candidate != null && candidate.isAttachedToWindow() && candidate.getHeight() > 0) {
+                        anchor = candidate;
+                        break;
+                    }
+                }
+            }
+            if (anchor == null) {
+                return Collections.emptyList();
+            }
+            View root = anchor.getRootView();
+            if (!(root instanceof ViewGroup)) {
+                return Collections.emptyList();
+            }
+            anchor.getLocationOnScreen(tmpHostLoc);
+            int kbTop = tmpHostLoc[1];
+            int kbLeft = tmpHostLoc[0];
+            int kbRight = kbLeft + anchor.getWidth();
+            float density = Math.max(1f, anchor.getResources().getDisplayMetrics().density);
+            int stripTop = kbTop - Math.round(72f * density);
+            List<RawSlot> found = new ArrayList<RawSlot>(6);
+            collectStripCandidateTextViews((ViewGroup) root, anchor, stripTop, kbTop, kbLeft, kbRight, found);
+            if (found.isEmpty()) {
+                return Collections.emptyList();
+            }
+            Collections.sort(found, new Comparator<RawSlot>() {
+                @Override
+                public int compare(RawSlot a, RawSlot b) {
+                    return Float.compare(a.centerX, b.centerX);
+                }
+            });
+            List<String> out = new ArrayList<String>(found.size());
+            for (int i = 0; i < found.size(); i++) {
+                String word = found.get(i).label;
+                if (word != null && !word.isEmpty() && !out.contains(word)) {
+                    out.add(word);
+                }
+            }
+            return out;
+        } catch (Throwable ignored) {
+            return Collections.emptyList();
+        }
+    }
+
+    private static void collectStripCandidateTextViews(
+            ViewGroup group, View exclude,
+            int stripTop, int kbTop, int kbLeft, int kbRight,
+            List<RawSlot> out) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            if (out.size() >= 6) {
+                return;
+            }
+            View child = group.getChildAt(i);
+            if (child == null || child == exclude || child.getVisibility() != View.VISIBLE) {
+                continue;
+            }
+            int cw = child.getWidth();
+            int ch = child.getHeight();
+            if (cw <= 0 || ch <= 0) {
+                continue;
+            }
+            if (child instanceof TextView) {
+                child.getLocationOnScreen(tmpKeyLoc);
+                int top = tmpKeyLoc[1];
+                int bottom = top + ch;
+                int left = tmpKeyLoc[0];
+                float cx = left + cw * 0.5f;
+                if (bottom > stripTop && top < kbTop && cx >= kbLeft && cx <= kbRight) {
+                    CharSequence text = ((TextView) child).getText();
+                    if (text != null) {
+                        String trimmed = text.toString().trim();
+                        if (trimmed.length() >= 2 && trimmed.length() <= 24 && trimmed.indexOf(' ') < 0) {
+                            out.add(new RawSlot(trimmed, cx, top + ch * 0.5f, top));
+                        }
+                    }
+                }
+            } else if (child instanceof ViewGroup) {
+                collectStripCandidateTextViews(
+                        (ViewGroup) child, exclude, stripTop, kbTop, kbLeft, kbRight, out);
+            }
+        }
+    }
+
     static List<PixelBoardKeyWordOverlay.KeySlot> collectLetterKeySlots(
             View hostHint, NeoRgbOverlayView overlay) {
         if (overlay == null) {
-            return Collections.emptyList();
-        }
-        ViewGroup root = resolveKeyboardRoot(hostHint, overlay);
-        if (root == null || !overlay.isAttachedToWindow()) {
             return Collections.emptyList();
         }
         int overlayW = overlay.getWidth();
@@ -619,11 +737,15 @@ public final class GboardNeoRgbRuntime {
         if (overlayW <= 0 || overlayH <= 0) {
             return Collections.emptyList();
         }
+        ViewGroup root = resolveKeyboardRoot(hostHint, overlay);
+        if (root == null || !overlay.isAttachedToWindow()) {
+            return buildFallbackQwertySlots(overlayW, overlayH);
+        }
         overlay.getLocationOnScreen(tmpHostLoc);
         List<RawSlot> rawSlots = new ArrayList<RawSlot>(32);
         collectRawLetterSlots(root, overlay, tmpHostLoc[0], tmpHostLoc[1], overlayW, overlayH, rawSlots);
-        if (rawSlots.isEmpty()) {
-            return Collections.emptyList();
+        if (rawSlots.size() < 18) {
+            return buildFallbackQwertySlots(overlayW, overlayH);
         }
 
         Collections.sort(rawSlots, new Comparator<RawSlot>() {
@@ -800,10 +922,10 @@ public final class GboardNeoRgbRuntime {
         if (w <= 0 || h <= 0) {
             return;
         }
-        boolean looksLikeSoftKey = view.getClass().getSimpleName().contains("SoftKey")
-                || view.getClass().getName().endsWith(".SoftKeyView")
-                || (view.isClickable() && w < overlayW * 0.25f && h < overlayH * 0.45f);
-        if (looksLikeSoftKey && w < overlayW * 0.28f && h < overlayH * 0.45f) {
+        // Match ANY visible key-sized view inside keyboard bounds regardless of obfuscated class name.
+        boolean keySized = w >= overlayW * 0.05f && w <= overlayW * 0.16f
+                && h >= overlayH * 0.12f && h <= overlayH * 0.34f;
+        if (keySized) {
             String letter = findPrimaryLetterLabel(view);
             if (letter != null) {
                 view.getLocationOnScreen(tmpKeyLoc);
@@ -811,7 +933,16 @@ public final class GboardNeoRgbRuntime {
                 float top = (tmpKeyLoc[1] - overlayScreenY);
                 float cy = top + h * 0.5f;
                 if (cx >= 0f && cx <= overlayW && cy >= 0f && cy <= overlayH) {
-                    outSlots.add(new RawSlot(letter, cx, cy, top));
+                    boolean alreadySeen = false;
+                    for (int i = 0; i < outSlots.size(); i++) {
+                        if (letter.equals(outSlots.get(i).label)) {
+                            alreadySeen = true;
+                            break;
+                        }
+                    }
+                    if (!alreadySeen) {
+                        outSlots.add(new RawSlot(letter, cx, cy, top));
+                    }
                 }
                 return;
             }

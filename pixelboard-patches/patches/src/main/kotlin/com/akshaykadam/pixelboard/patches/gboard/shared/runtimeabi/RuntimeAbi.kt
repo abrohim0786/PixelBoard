@@ -76,6 +76,7 @@ internal enum class RuntimeCallId(internal val encodedAbi: String) {
     GESTURES_RUNTIME_ON_START_INPUT_VIEW("Lcom/akshaykadam/pixelboard/extension/keyboard/PixelBoardGesturesRuntime;->onStartInputView(Ljava/lang/Object;Landroid/view/inputmethod/EditorInfo;)V"),
     GESTURES_RUNTIME_ON_FINISH_INPUT("Lcom/akshaykadam/pixelboard/extension/keyboard/PixelBoardGesturesRuntime;->onFinishInput()V"),
     GESTURES_RUNTIME_COMMIT_TEXT("Lcom/akshaykadam/pixelboard/extension/keyboard/PixelBoardGesturesRuntime;->commitTextWithStylishFont(Landroid/view/inputmethod/InputConnection;Ljava/lang/CharSequence;I)Z"),
+    GESTURES_RUNTIME_SET_COMPOSING_TEXT("Lcom/akshaykadam/pixelboard/extension/keyboard/PixelBoardGesturesRuntime;->setComposingTextWithLiveTracking(Landroid/view/inputmethod/InputConnection;Ljava/lang/CharSequence;I)Z"),
 }
 
 internal data class RuntimeAbi(

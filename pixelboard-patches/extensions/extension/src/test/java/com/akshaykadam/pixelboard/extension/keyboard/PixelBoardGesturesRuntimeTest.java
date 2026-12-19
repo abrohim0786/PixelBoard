@@ -49,53 +49,67 @@ public final class PixelBoardGesturesRuntimeTest {
         PixelBoardGesturesRuntime.GestureConfig cfg =
                 new PixelBoardGesturesRuntime.GestureConfig(true, true, true, true);
 
+        // Spacebar cursor engages smoothly at >= 16dp
         Assert.assertEquals(
                 PixelBoardGesturesRuntime.GestureAction.SPACEBAR_CURSOR,
                 PixelBoardGesturesRuntime.classifySwipeGesture(
                         PixelBoardGesturesRuntime.GestureOrigin.SPACE,
-                        500f, 800f, 540f, 802f, 1080, 1f, 1, false, cfg));
+                        500f, 800f, 520f, 802f, 1080, 1f, 1, false, cfg));
 
+        // Swipe up works from any key row regardless of distinctKeysTraversed
         Assert.assertEquals(
                 PixelBoardGesturesRuntime.GestureAction.SWIPE_UP_ACCEPT_LEFT,
                 PixelBoardGesturesRuntime.classifySwipeGesture(
                         PixelBoardGesturesRuntime.GestureOrigin.KEY,
-                        150f, 600f, 155f, 540f, 1080, 1f, 1, false, cfg));
+                        150f, 600f, 155f, 540f, 1080, 1f, 3, false, cfg));
 
         Assert.assertEquals(
                 PixelBoardGesturesRuntime.GestureAction.SWIPE_UP_ACCEPT_CENTER,
                 PixelBoardGesturesRuntime.classifySwipeGesture(
                         PixelBoardGesturesRuntime.GestureOrigin.KEY,
-                        540f, 600f, 545f, 540f, 1080, 1f, 1, false, cfg));
+                        540f, 600f, 545f, 540f, 1080, 1f, 4, false, cfg));
 
         Assert.assertEquals(
                 PixelBoardGesturesRuntime.GestureAction.SWIPE_UP_ACCEPT_RIGHT,
                 PixelBoardGesturesRuntime.classifySwipeGesture(
                         PixelBoardGesturesRuntime.GestureOrigin.KEY,
-                        920f, 600f, 922f, 540f, 1080, 1f, 1, false, cfg));
+                        920f, 600f, 922f, 540f, 1080, 1f, 5, false, cfg));
 
+        // Crisp straight leftward flick across 3-5 keys deletes word (from Backspace or keys)
         Assert.assertEquals(
                 PixelBoardGesturesRuntime.GestureAction.SWIPE_DELETE_WORD,
                 PixelBoardGesturesRuntime.classifySwipeGesture(
                         PixelBoardGesturesRuntime.GestureOrigin.BACKSPACE,
-                        960f, 620f, 880f, 625f, 1080, 1f, 1, false, cfg));
+                        960f, 620f, 880f, 625f, 1080, 1f, 3, false, cfg));
+        Assert.assertEquals(
+                PixelBoardGesturesRuntime.GestureAction.SWIPE_DELETE_WORD,
+                PixelBoardGesturesRuntime.classifySwipeGesture(
+                        PixelBoardGesturesRuntime.GestureOrigin.KEY,
+                        720f, 620f, 640f, 625f, 1080, 1f, 4, false, cfg));
 
+        // Crisp straight rightward flick across 3-5 keys selects all
         Assert.assertEquals(
                 PixelBoardGesturesRuntime.GestureAction.SWIPE_SELECT_ALL,
                 PixelBoardGesturesRuntime.classifySwipeGesture(
                         PixelBoardGesturesRuntime.GestureOrigin.KEY,
-                        140f, 560f, 240f, 565f, 1080, 1f, 1, false, cfg));
+                        140f, 560f, 240f, 565f, 1080, 1f, 5, false, cfg));
 
-        // Multi-key / curved glide stays GLIDE_TYPING (no accidental delete or select-all)
+        // Curved, diagonal, or >6-key drags stay GLIDE_TYPING (no accidental delete or select-all)
         Assert.assertEquals(
                 PixelBoardGesturesRuntime.GestureAction.GLIDE_TYPING,
                 PixelBoardGesturesRuntime.classifySwipeGesture(
                         PixelBoardGesturesRuntime.GestureOrigin.KEY,
-                        140f, 560f, 340f, 562f, 1080, 1f, 4, false, cfg));
+                        500f, 560f, 410f, 562f, 1080, 1f, 3, true, cfg));
         Assert.assertEquals(
                 PixelBoardGesturesRuntime.GestureAction.GLIDE_TYPING,
                 PixelBoardGesturesRuntime.classifySwipeGesture(
                         PixelBoardGesturesRuntime.GestureOrigin.KEY,
-                        500f, 560f, 410f, 562f, 1080, 1f, 1, true, cfg));
+                        140f, 560f, 280f, 495f, 1080, 1f, 3, false, cfg));
+        Assert.assertEquals(
+                PixelBoardGesturesRuntime.GestureAction.GLIDE_TYPING,
+                PixelBoardGesturesRuntime.classifySwipeGesture(
+                        PixelBoardGesturesRuntime.GestureOrigin.KEY,
+                        140f, 560f, 420f, 562f, 1080, 1f, 7, false, cfg));
     }
 
     @Test
@@ -218,6 +232,31 @@ public final class PixelBoardGesturesRuntimeTest {
         Assert.assertFalse(gboardPrefs.getBoolean(PixelBoardGesturesRuntime.GBOARD_PREF_CURSOR_CONTROL, true));
         Assert.assertTrue(gboardPrefs.getBoolean(PixelBoardGesturesRuntime.GBOARD_PREF_GESTURE_DELETE, false));
         Assert.assertFalse(gboardPrefs.getBoolean(PixelBoardGesturesRuntime.GBOARD_PREF_EMOJI_SUGGESTION, true));
+    }
+
+    @Test
+    public void tracksComposingTextAndProvidesOfflineCandidatesAndQwertyFallback() {
+        Context context = RuntimeEnvironment.getApplication();
+        TestEditableInputConnection ic = new TestEditableInputConnection(context);
+        try {
+            PixelBoardGesturesRuntime.updateLatestCandidates(Collections.<String>emptyList());
+            Assert.assertTrue(PixelBoardGesturesRuntime.setComposingTextWithLiveTracking(ic, "hel", 1));
+            Assert.assertEquals("hel", PixelBoardGesturesRuntime.getLatestComposingWord());
+            Assert.assertEquals("hel", PixelBoardGesturesRuntime.extractCurrentTypedPrefix(ic));
+
+            List<String> englishMatches = PixelBoardGesturesRuntime.resolveCandidatesForPrefix("hel");
+            Assert.assertTrue(englishMatches.contains("hello"));
+            Assert.assertTrue(englishMatches.contains("help"));
+
+            List<String> hinglishMatches = PixelBoardGesturesRuntime.resolveCandidatesForPrefix("bha");
+            Assert.assertTrue(hinglishMatches.contains("bhai"));
+
+            List<PixelBoardKeyWordOverlay.KeySlot> fallbackSlots =
+                    GboardNeoRgbRuntime.buildFallbackQwertySlots(1080, 720);
+            Assert.assertEquals(26, fallbackSlots.size());
+        } finally {
+            PixelBoardGesturesRuntime.onFinishInput();
+        }
     }
 
     private static final class TestEditableInputConnection extends BaseInputConnection {

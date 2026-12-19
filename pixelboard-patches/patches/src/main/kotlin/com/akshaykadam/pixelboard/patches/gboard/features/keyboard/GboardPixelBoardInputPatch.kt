@@ -27,6 +27,8 @@ private const val EDITOR_INFO_TYPE =
     "Landroid/view/inputmethod/EditorInfo;"
 private const val INPUT_CONNECTION_COMMIT_TEXT_TARGET =
     "Landroid/view/inputmethod/InputConnection;->commitText(Ljava/lang/CharSequence;I)Z"
+private const val INPUT_CONNECTION_SET_COMPOSING_TEXT_TARGET =
+    "Landroid/view/inputmethod/InputConnection;->setComposingText(Ljava/lang/CharSequence;I)Z"
 
 private val SKIPPED_SCAN_PREFIXES = listOf(
     "Lcom/akshaykadam/pixelboard/",
@@ -40,7 +42,7 @@ private val SKIPPED_SCAN_PREFIXES = listOf(
 )
 
 internal val gboardPixelBoardInputPatch = bytecodePatch(
-    description = "Hook Gboard IME input lifecycle and InputConnection.commitText for Stylish Unicode Fonts, safety bypasses, and live gesture execution.",
+    description = "Hook Gboard IME input lifecycle, InputConnection.commitText, and InputConnection.setComposingText for Stylish Unicode Fonts, live word tracking, safety bypasses, and live gesture execution.",
 ) {
     compatibleWith(COMPATIBILITY_GBOARD)
     dependsOn(gboardPatchesExtensionCarrierPatch)
@@ -48,20 +50,44 @@ internal val gboardPixelBoardInputPatch = bytecodePatch(
     execute {
         val superclassByType = HashMap<String, String?>()
         val commitTextOwnerTypes = LinkedHashSet<String>()
+        val setComposingTextOwnerTypes = LinkedHashSet<String>()
         val commitTextRuntimeRef = RuntimeAbiCatalog.abi(RuntimeCallId.GESTURES_RUNTIME_COMMIT_TEXT).reference
+        val setComposingTextRuntimeRef = RuntimeAbiCatalog.abi(RuntimeCallId.GESTURES_RUNTIME_SET_COMPOSING_TEXT).reference
 
         mutableClassDefByOrNull { classDef ->
             val type = classDef.type
             superclassByType[type] = classDef.superclass
             if (shouldScanClass(type)) {
-                val hasCommitTextCall = classDef.methods.any { method ->
-                    method.implementation?.instructions?.any { inst ->
-                        !inst.isMethodReference(commitTextRuntimeRef) &&
+                var hasCommitTextCall = false
+                var hasSetComposingTextCall = false
+                for (method in classDef.methods) {
+                    val instructions = method.implementation?.instructions ?: continue
+                    for (inst in instructions) {
+                        if (!hasCommitTextCall &&
+                            !inst.isMethodReference(commitTextRuntimeRef) &&
                             inst.invokeRegisters(INPUT_CONNECTION_COMMIT_TEXT_TARGET) != null
-                    } == true
+                        ) {
+                            hasCommitTextCall = true
+                        }
+                        if (!hasSetComposingTextCall &&
+                            !inst.isMethodReference(setComposingTextRuntimeRef) &&
+                            inst.invokeRegisters(INPUT_CONNECTION_SET_COMPOSING_TEXT_TARGET) != null
+                        ) {
+                            hasSetComposingTextCall = true
+                        }
+                        if (hasCommitTextCall && hasSetComposingTextCall) {
+                            break
+                        }
+                    }
+                    if (hasCommitTextCall && hasSetComposingTextCall) {
+                        break
+                    }
                 }
                 if (hasCommitTextCall) {
                     commitTextOwnerTypes.add(type)
+                }
+                if (hasSetComposingTextCall) {
+                    setComposingTextOwnerTypes.add(type)
                 }
             }
             false
@@ -69,6 +95,7 @@ internal val gboardPixelBoardInputPatch = bytecodePatch(
 
         hookInputMethodServices(superclassByType)
         hookInputConnectionCommitText(commitTextOwnerTypes, commitTextRuntimeRef)
+        hookInputConnectionSetComposingText(setComposingTextOwnerTypes, setComposingTextRuntimeRef)
     }
 }
 
@@ -138,7 +165,32 @@ private fun BytecodePatchContext.hookInputConnectionCommitText(
     ownerTypes: Set<String>,
     runtimeReference: String,
 ) {
-    val call = RuntimeCallId.GESTURES_RUNTIME_COMMIT_TEXT
+    hookInputConnectionTextCall(
+        ownerTypes = ownerTypes,
+        targetSignature = INPUT_CONNECTION_COMMIT_TEXT_TARGET,
+        call = RuntimeCallId.GESTURES_RUNTIME_COMMIT_TEXT,
+        runtimeReference = runtimeReference,
+    )
+}
+
+private fun BytecodePatchContext.hookInputConnectionSetComposingText(
+    ownerTypes: Set<String>,
+    runtimeReference: String,
+) {
+    hookInputConnectionTextCall(
+        ownerTypes = ownerTypes,
+        targetSignature = INPUT_CONNECTION_SET_COMPOSING_TEXT_TARGET,
+        call = RuntimeCallId.GESTURES_RUNTIME_SET_COMPOSING_TEXT,
+        runtimeReference = runtimeReference,
+    )
+}
+
+private fun BytecodePatchContext.hookInputConnectionTextCall(
+    ownerTypes: Set<String>,
+    targetSignature: String,
+    call: RuntimeCallId,
+    runtimeReference: String,
+) {
     for (ownerType in ownerTypes) {
         val mutableClass = mutableClassDefByOrNull(ownerType) ?: continue
         for (method in mutableClass.methods) {
@@ -149,7 +201,7 @@ private fun BytecodePatchContext.hookInputConnectionCommitText(
                 if (instruction.isMethodReference(runtimeReference)) {
                     continue
                 }
-                val regs = instruction.invokeRegisters(INPUT_CONNECTION_COMMIT_TEXT_TARGET)
+                val regs = instruction.invokeRegisters(targetSignature)
                 if (regs != null && regs.size == 3) {
                     val regIc = formatMethodRegister(regs[0], method)
                     val regText = formatMethodRegister(regs[1], method)

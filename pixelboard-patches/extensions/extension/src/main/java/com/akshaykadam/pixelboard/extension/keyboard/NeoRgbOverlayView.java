@@ -9,6 +9,7 @@ package com.akshaykadam.pixelboard.extension.keyboard;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Matrix;
 import android.graphics.Paint;
@@ -27,6 +28,7 @@ import android.view.inputmethod.ExtractedText;
 import android.view.inputmethod.ExtractedTextRequest;
 import android.view.inputmethod.InputConnection;
 
+import com.akshaykadam.pixelboard.extension.emoji.PixelBoardEmojiSuggester;
 import com.akshaykadam.pixelboard.extension.settings.GboardExpressiveLookSettings;
 
 import java.util.Collections;
@@ -141,6 +143,13 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
     private boolean swipeDeleteWordEnabled = PixelBoardGesturesRuntime.DEFAULT_SWIPE_DELETE_WORD;
     private boolean swipeSelectAllEnabled = PixelBoardGesturesRuntime.DEFAULT_SWIPE_SELECT_ALL;
     private boolean spacebarCursorEnabled = PixelBoardGesturesRuntime.DEFAULT_SPACEBAR_CURSOR;
+    private boolean autoEmojiSuggestEnabled = PixelBoardGesturesRuntime.DEFAULT_AUTO_EMOJI_SUGGEST;
+    private String activeAutoEmoji;
+    private final Paint emojiPillBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint emojiPillBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint emojiPillTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint emojiHintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF emojiPillRect = new RectF();
     private boolean darkTheme = true;
 
     private final View[] traversedKeyViews = new View[8];
@@ -203,6 +212,12 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         swipeCorePaint.setStrokeCap(Paint.Cap.ROUND);
         swipeCorePaint.setStrokeJoin(Paint.Join.ROUND);
 
+        emojiPillBgPaint.setStyle(Paint.Style.FILL);
+        emojiPillBorderPaint.setStyle(Paint.Style.STROKE);
+        emojiPillTextPaint.setTextAlign(Paint.Align.CENTER);
+        emojiHintPaint.setTextAlign(Paint.Align.CENTER);
+        emojiHintPaint.setFakeBoldText(true);
+
         reloadConfigurationFromPreferences();
     }
 
@@ -263,6 +278,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
             this.swipeDeleteWordEnabled = PixelBoardGesturesRuntime.isSwipeDeleteWordEnabled(ctx);
             this.swipeSelectAllEnabled = PixelBoardGesturesRuntime.isSwipeSelectAllEnabled(ctx);
             this.spacebarCursorEnabled = PixelBoardGesturesRuntime.isSpacebarCursorEnabled(ctx);
+            this.autoEmojiSuggestEnabled = PixelBoardGesturesRuntime.isAutoEmojiSuggestEnabled(ctx);
             this.standardAccentSampled = false;
             this.darkTheme = this.enabled || GboardNeoRgbRuntime.isDarkTheme(getRootView());
 
@@ -278,6 +294,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
             } else {
                 refreshWordOverlayInternal(false);
             }
+            refreshAutoEmojiSuggestion();
             syncVisibilityAndLoop();
             invalidate();
         } catch (Throwable ignored) {
@@ -288,11 +305,27 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         try {
             Context ctx = getContext();
             this.wordsAboveLettersEnabled = PixelBoardGesturesRuntime.isWordsAboveLettersEnabled(ctx);
+            this.autoEmojiSuggestEnabled = PixelBoardGesturesRuntime.isAutoEmojiSuggestEnabled(ctx);
             refreshWordOverlayInternal(true);
+            refreshAutoEmojiSuggestion();
             syncVisibilityAndLoop();
             invalidate();
         } catch (Throwable ignored) {
         }
+    }
+
+    private void refreshAutoEmojiSuggestion() {
+        if (!autoEmojiSuggestEnabled || forcePreviewActive) {
+            activeAutoEmoji = null;
+            return;
+        }
+        String prefix = PixelBoardGesturesRuntime.extractCurrentTypedPrefix();
+        if (prefix == null || prefix.isEmpty()) {
+            activeAutoEmoji = null;
+            return;
+        }
+        String emoji = PixelBoardEmojiSuggester.suggestForDraft(prefix, "en_in");
+        activeAutoEmoji = (emoji != null && !emoji.isEmpty()) ? emoji : null;
     }
 
     private void refreshWordOverlayInternal(boolean allowCollect) {
@@ -314,13 +347,22 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
                 slotsBuiltHeight = h;
             }
         }
+        if (cachedKeySlots.size() < 18) {
+            cachedKeySlots = GboardNeoRgbRuntime.buildFallbackQwertySlots(w, h);
+            slotsBuiltWidth = w;
+            slotsBuiltHeight = h;
+        }
         if (cachedKeySlots.isEmpty()) {
             keyWordOverlay.clear();
             return;
         }
         String prefix = PixelBoardGesturesRuntime.extractCurrentTypedPrefix();
-        List<String> candidates = PixelBoardGesturesRuntime.getLatestCandidates();
-        if (prefix.isEmpty() || candidates == null || candidates.isEmpty()) {
+        if (prefix.isEmpty()) {
+            keyWordOverlay.clear();
+            return;
+        }
+        List<String> candidates = PixelBoardGesturesRuntime.resolveCandidatesForPrefix(prefix);
+        if (candidates == null || candidates.isEmpty()) {
             keyWordOverlay.clear();
             return;
         }
@@ -603,7 +645,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
             }
             prevGestureX = currentX;
         }
-        if (traversedKeyCount < 3) {
+        if (traversedKeyCount < 7) {
             GboardNeoRgbRuntime.TouchZoneInfo zone =
                     GboardNeoRgbRuntime.resolveTouchZone(hostHint, this, currentX, currentY);
             if (zone != null) {
@@ -943,7 +985,10 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
     }
 
     private boolean hasVisibleStaticOverlay() {
-        return !forcePreviewActive && wordsAboveLettersEnabled && keyWordOverlay.getActiveCount() > 0;
+        boolean hasWords = !forcePreviewActive && wordsAboveLettersEnabled && keyWordOverlay.getActiveCount() > 0;
+        boolean hasEmoji = !forcePreviewActive && autoEmojiSuggestEnabled
+                && activeAutoEmoji != null && !activeAutoEmoji.isEmpty();
+        return hasWords || hasEmoji;
     }
 
     private void syncVisibilityAndLoop() {
@@ -1052,10 +1097,12 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         long nowMs = SystemClock.uptimeMillis();
         boolean hasActiveSwipe = swipeTrailEnabled && swipeBuffer.hasActivePoints(nowMs, speedPercent);
         boolean hasGestureFx = gestureEffects.hasActiveEffects(nowMs, speedPercent);
-        boolean hasStaticWords = hasVisibleStaticOverlay();
+        boolean hasStaticWords = !forcePreviewActive && wordsAboveLettersEnabled && keyWordOverlay.getActiveCount() > 0;
+        boolean hasAutoEmoji = !forcePreviewActive && autoEmojiSuggestEnabled
+                && activeAutoEmoji != null && !activeAutoEmoji.isEmpty();
         float longPressOverdrive = currentLongPressOverdrive(nowMs);
         if (!enabled && !hasActiveSwipe && !hasGestureFx && !cursorGlowActive
-                && longPressOverdrive <= 0.005f && !hasStaticWords) {
+                && longPressOverdrive <= 0.005f && !hasStaticWords && !hasAutoEmoji) {
             return;
         }
         int w = getWidth();
@@ -1104,9 +1151,60 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
                 int pillAccent = enabled ? activePaletteColors[0] : standardAccentColor;
                 keyWordOverlay.drawOverlay(canvas, w, enabled || darkTheme, pillAccent, density);
             }
+
+            if (hasAutoEmoji) {
+                int pillAccent = enabled ? activePaletteColors[0] : standardAccentColor;
+                drawAutoEmojiBadge(canvas, w, enabled || darkTheme, pillAccent);
+            }
         } finally {
             canvas.restoreToCount(saveCount);
         }
+    }
+
+    private void drawAutoEmojiBadge(Canvas canvas, int w, boolean useDarkSurface, int accentColor) {
+        String emoji = activeAutoEmoji;
+        if (emoji == null || emoji.isEmpty()) {
+            return;
+        }
+        float d = Math.max(1f, density);
+        emojiPillTextPaint.setTextSize(17f * d);
+        emojiPillTextPaint.setColor(0xFFFFFFFF);
+        emojiPillTextPaint.setAlpha(255);
+
+        emojiHintPaint.setTextSize(9.5f * d);
+        emojiHintPaint.setColor(useDarkSurface ? accentColor : Color.rgb(29, 78, 216));
+        emojiHintPaint.setAlpha(235);
+
+        float emojiW = emojiPillTextPaint.measureText(emoji);
+        float pillW = Math.max(52f * d, emojiW + 26f * d);
+        float pillH = 28f * d;
+        float right = w - 8f * d;
+        float left = Math.max(4f * d, right - pillW);
+        float top = 6f * d;
+        float radius = pillH * 0.5f;
+
+        emojiPillRect.set(left, top, left + pillW, top + pillH);
+
+        // Soft outer neon halo
+        emojiPillBorderPaint.setColor(Color.argb(
+                95, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)));
+        emojiPillBorderPaint.setStrokeWidth(4.5f * d);
+        canvas.drawRoundRect(emojiPillRect, radius, radius, emojiPillBorderPaint);
+
+        // High-contrast backing surface
+        emojiPillBgPaint.setColor(useDarkSurface ? Color.argb(236, 15, 20, 34) : Color.argb(244, 255, 255, 255));
+        canvas.drawRoundRect(emojiPillRect, radius, radius, emojiPillBgPaint);
+
+        // Crisp glowing accent border
+        emojiPillBorderPaint.setColor(Color.argb(
+                220, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)));
+        emojiPillBorderPaint.setStrokeWidth(1.5f * d);
+        canvas.drawRoundRect(emojiPillRect, radius, radius, emojiPillBorderPaint);
+
+        float centerX = left + pillW * 0.44f;
+        float textBaseline = top + pillH * 0.72f;
+        canvas.drawText(emoji, centerX, textBaseline, emojiPillTextPaint);
+        canvas.drawText("↑", left + pillW - 10f * d, top + pillH * 0.64f, emojiHintPaint);
     }
 
     private void drawFullSystemLongPressOverdrive(

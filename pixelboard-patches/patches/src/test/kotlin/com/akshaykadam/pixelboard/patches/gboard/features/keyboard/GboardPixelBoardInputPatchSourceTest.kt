@@ -15,9 +15,11 @@ class GboardPixelBoardInputPatchSourceTest {
         )
         assertTrue(source.contains("Landroid/inputmethodservice/InputMethodService;"))
         assertTrue(source.contains("Landroid/view/inputmethod/InputConnection;->commitText(Ljava/lang/CharSequence;I)Z"))
+        assertTrue(source.contains("Landroid/view/inputmethod/InputConnection;->setComposingText(Ljava/lang/CharSequence;I)Z"))
         assertTrue(source.contains("GESTURES_RUNTIME_ON_START_INPUT_VIEW"))
         assertTrue(source.contains("GESTURES_RUNTIME_ON_FINISH_INPUT"))
         assertTrue(source.contains("GESTURES_RUNTIME_COMMIT_TEXT"))
+        assertTrue(source.contains("GESTURES_RUNTIME_SET_COMPOSING_TEXT"))
         assertTrue(source.contains("Lcom/akshaykadam/pixelboard/"))
 
         val runtimeAbi = read(
@@ -27,6 +29,7 @@ class GboardPixelBoardInputPatchSourceTest {
         assertTrue(runtimeAbi.contains("GESTURES_RUNTIME_ON_START_INPUT_VIEW"))
         assertTrue(runtimeAbi.contains("GESTURES_RUNTIME_ON_FINISH_INPUT"))
         assertTrue(runtimeAbi.contains("GESTURES_RUNTIME_COMMIT_TEXT"))
+        assertTrue(runtimeAbi.contains("GESTURES_RUNTIME_SET_COMPOSING_TEXT"))
 
         val settings = read(
             "patches/src/main/kotlin/com/akshaykadam/pixelboard/patches/gboard/" +
