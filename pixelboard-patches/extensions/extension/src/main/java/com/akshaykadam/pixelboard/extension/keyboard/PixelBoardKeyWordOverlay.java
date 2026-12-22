@@ -93,7 +93,35 @@ public final class PixelBoardKeyWordOverlay {
     }
 
     public void setPlacements(List<Placement> placements) {
+        applyPlacementsIfChanged(placements);
+    }
+
+    /**
+     * Updates pre-allocated overlay slots only when the placement content or geometry changed.
+     *
+     * @return {@code true} if the overlay contents changed and a redraw is needed.
+     */
+    public boolean applyPlacementsIfChanged(List<Placement> placements) {
         int count = placements == null ? 0 : Math.min(MAX_WORDS, placements.size());
+        boolean changed = (this.activeCount != count);
+        if (!changed) {
+            for (int i = 0; i < count; i++) {
+                Placement p = placements.get(i);
+                MutableEntry e = entries[i];
+                boolean hl = (p.candidateIndex == 1 || p.candidateIndex == 0);
+                if (!e.typedPrefix.equals(p.typedPrefix)
+                        || !e.completionTail.equals(p.completionTail)
+                        || Float.compare(e.centerX, p.keySlot.centerX) != 0
+                        || Float.compare(e.topY, p.keySlot.topY) != 0
+                        || e.highlighted != hl) {
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if (!changed) {
+            return false;
+        }
         this.activeCount = count;
         for (int i = 0; i < count; i++) {
             Placement p = placements.get(i);
@@ -104,10 +132,19 @@ public final class PixelBoardKeyWordOverlay {
             e.topY = p.keySlot.topY;
             e.highlighted = (p.candidateIndex == 1 || p.candidateIndex == 0);
         }
+        return true;
     }
 
     public void clear() {
         activeCount = 0;
+    }
+
+    public boolean clearIfNonEmpty() {
+        if (activeCount == 0) {
+            return false;
+        }
+        activeCount = 0;
+        return true;
     }
 
     public int getActiveCount() {

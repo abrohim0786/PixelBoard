@@ -24,9 +24,6 @@ import android.util.DisplayMetrics;
 import android.view.Choreographer;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.inputmethod.ExtractedText;
-import android.view.inputmethod.ExtractedTextRequest;
-import android.view.inputmethod.InputConnection;
 
 import com.akshaykadam.pixelboard.extension.emoji.PixelBoardEmojiSuggester;
 import com.akshaykadam.pixelboard.extension.settings.GboardExpressiveLookSettings;
@@ -120,13 +117,12 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
                 return;
             }
             holdOverdriveActive = true;
-            if (getVisibility() != View.VISIBLE) {
-                setVisibility(View.VISIBLE);
-            }
+            setVisibilityIfChanged(View.VISIBLE);
             ensureFrameLoopIfNeeded();
             invalidate();
         }
     };
+    private final Runnable refreshWordOverlayRunnable = this::refreshWordOverlay;
 
     private boolean cursorGlowActive;
     private float cursorGlowX;
@@ -152,18 +148,19 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
     private final RectF emojiPillRect = new RectF();
     private boolean darkTheme = true;
 
-    private final View[] traversedKeyViews = new View[8];
-    private int traversedKeyCount;
     private PixelBoardGesturesRuntime.GestureOrigin gestureOrigin = PixelBoardGesturesRuntime.GestureOrigin.KEY;
+    private boolean gestureCancelledByMultiTouch;
     private float gestureStartX;
     private float gestureStartY;
+    private float lastGestureX;
+    private float lastGestureY;
+    private float totalSwipeDistancePx;
     private float prevGestureX;
     private int gestureInitialDir;
     private boolean gestureHasHorizontalReversal;
     private boolean liveSpacebarCursorActive;
     private float lastSpacebarCursorX;
-    private int downSelectionEnd = -1;
-    private String downTextBeforeCursor = "";
+    private String downComposingWord = "";
 
     private float topCornerRadiusDp = 28f;
     private float density = 1f;
@@ -290,7 +287,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
             ensureShadersUpToDate(getWidth(), getHeight());
             updateContourPaths(getWidth(), getHeight());
             if (!this.wordsAboveLettersEnabled) {
-                keyWordOverlay.clear();
+                keyWordOverlay.clearIfNonEmpty();
             } else {
                 refreshWordOverlayInternal(false);
             }
@@ -301,75 +298,92 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         }
     }
 
+    public void scheduleWordOverlayRefresh() {
+        removeCallbacks(refreshWordOverlayRunnable);
+        post(refreshWordOverlayRunnable);
+    }
+
+    private void setVisibilityIfChanged(int targetVisibility) {
+        if (getVisibility() != targetVisibility) {
+            setVisibility(targetVisibility);
+        }
+    }
+
     public void refreshWordOverlay() {
         try {
             Context ctx = getContext();
             this.wordsAboveLettersEnabled = PixelBoardGesturesRuntime.isWordsAboveLettersEnabled(ctx);
             this.autoEmojiSuggestEnabled = PixelBoardGesturesRuntime.isAutoEmojiSuggestEnabled(ctx);
-            refreshWordOverlayInternal(true);
-            refreshAutoEmojiSuggestion();
-            syncVisibilityAndLoop();
-            invalidate();
+            boolean wordsChanged = refreshWordOverlayInternal(true);
+            boolean emojiChanged = refreshAutoEmojiSuggestion();
+            if (wordsChanged || emojiChanged) {
+                syncVisibilityAndLoop();
+                invalidate();
+            }
         } catch (Throwable ignored) {
         }
     }
 
-    private void refreshAutoEmojiSuggestion() {
-        if (!autoEmojiSuggestEnabled || forcePreviewActive) {
-            activeAutoEmoji = null;
-            return;
+    private boolean refreshAutoEmojiSuggestion() {
+        String nextEmoji = null;
+        if (autoEmojiSuggestEnabled && !forcePreviewActive) {
+            String prefix = PixelBoardGesturesRuntime.getLatestComposingWord();
+            if (prefix != null && !prefix.isEmpty()) {
+                String emoji = PixelBoardEmojiSuggester.suggestForDraft(prefix, "en_in");
+                if (emoji != null && !emoji.isEmpty()) {
+                    nextEmoji = emoji;
+                }
+            }
         }
-        String prefix = PixelBoardGesturesRuntime.extractCurrentTypedPrefix();
-        if (prefix == null || prefix.isEmpty()) {
-            activeAutoEmoji = null;
-            return;
-        }
-        String emoji = PixelBoardEmojiSuggester.suggestForDraft(prefix, "en_in");
-        activeAutoEmoji = (emoji != null && !emoji.isEmpty()) ? emoji : null;
+        boolean changed = nextEmoji == null
+                ? activeAutoEmoji != null
+                : !nextEmoji.equals(activeAutoEmoji);
+        activeAutoEmoji = nextEmoji;
+        return changed;
     }
 
-    private void refreshWordOverlayInternal(boolean allowCollect) {
+    private boolean refreshWordOverlayInternal(boolean allowCollect) {
         if (!wordsAboveLettersEnabled || forcePreviewActive) {
-            keyWordOverlay.clear();
-            return;
+            return keyWordOverlay.clearIfNonEmpty();
         }
         int w = getWidth();
         int h = getHeight();
         if (w <= 0 || h <= 0) {
-            return;
+            return false;
         }
-        if (allowCollect) {
+        boolean needsSlots = cachedKeySlots.isEmpty()
+                || slotsBuiltWidth != w
+                || slotsBuiltHeight != h;
+        if (allowCollect && needsSlots) {
             List<PixelBoardKeyWordOverlay.KeySlot> fresh =
                     GboardNeoRgbRuntime.collectLetterKeySlots(null, this);
-            if (!fresh.isEmpty() || cachedKeySlots.isEmpty()) {
+            if (fresh.size() >= 18) {
                 cachedKeySlots = fresh;
-                slotsBuiltWidth = w;
-                slotsBuiltHeight = h;
+            } else {
+                cachedKeySlots = GboardNeoRgbRuntime.buildFallbackQwertySlots(w, h);
             }
-        }
-        if (cachedKeySlots.size() < 18) {
+            slotsBuiltWidth = w;
+            slotsBuiltHeight = h;
+        } else if (cachedKeySlots.size() < 18) {
             cachedKeySlots = GboardNeoRgbRuntime.buildFallbackQwertySlots(w, h);
             slotsBuiltWidth = w;
             slotsBuiltHeight = h;
         }
         if (cachedKeySlots.isEmpty()) {
-            keyWordOverlay.clear();
-            return;
+            return keyWordOverlay.clearIfNonEmpty();
         }
-        String prefix = PixelBoardGesturesRuntime.extractCurrentTypedPrefix();
-        if (prefix.isEmpty()) {
-            keyWordOverlay.clear();
-            return;
+        String prefix = PixelBoardGesturesRuntime.getLatestComposingWord();
+        if (prefix == null || prefix.isEmpty()) {
+            return keyWordOverlay.clearIfNonEmpty();
         }
         List<String> candidates = PixelBoardGesturesRuntime.resolveCandidatesForPrefix(prefix);
         if (candidates == null || candidates.isEmpty()) {
-            keyWordOverlay.clear();
-            return;
+            return keyWordOverlay.clearIfNonEmpty();
         }
         List<PixelBoardKeyWordOverlay.Placement> placements =
                 PixelBoardKeyWordOverlay.computePlacements(
                         cachedKeySlots, prefix, candidates, PixelBoardKeyWordOverlay.MAX_WORDS);
-        keyWordOverlay.setPlacements(placements);
+        return keyWordOverlay.applyPlacementsIfChanged(placements);
     }
 
     public void triggerTap(float centerX, float centerY, float keyWidth, float keyHeight) {
@@ -394,9 +408,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
             gestureEffects.pushEffect(
                     GboardNeoRgbRuntime.EFFECT_SWIPE_UP_LIFT_ARC,
                     startX, startY, targetX, targetY, nowMs);
-            if (getVisibility() != View.VISIBLE) {
-                setVisibility(View.VISIBLE);
-            }
+            setVisibilityIfChanged(View.VISIBLE);
             ensureFrameLoopIfNeeded();
             invalidate();
         } catch (Throwable ignored) {
@@ -409,9 +421,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
             gestureEffects.pushEffect(
                     GboardNeoRgbRuntime.EFFECT_SWIPE_DELETE_WAVE,
                     startX, y, endX, y, nowMs);
-            if (getVisibility() != View.VISIBLE) {
-                setVisibility(View.VISIBLE);
-            }
+            setVisibilityIfChanged(View.VISIBLE);
             ensureFrameLoopIfNeeded();
             invalidate();
         } catch (Throwable ignored) {
@@ -426,9 +436,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
             gestureEffects.pushEffect(
                     GboardNeoRgbRuntime.EFFECT_SWIPE_SELECT_ALL_SWEEP,
                     0f, h * 0.5f, Math.max(1f, w), h * 0.5f, nowMs);
-            if (getVisibility() != View.VISIBLE) {
-                setVisibility(View.VISIBLE);
-            }
+            setVisibilityIfChanged(View.VISIBLE);
             ensureFrameLoopIfNeeded();
             invalidate();
         } catch (Throwable ignored) {
@@ -440,8 +448,8 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         this.cursorGlowX = normX;
         this.cursorGlowY = y;
         this.cursorGlowDirection = direction;
-        if (active && getVisibility() != View.VISIBLE) {
-            setVisibility(View.VISIBLE);
+        if (active) {
+            setVisibilityIfChanged(View.VISIBLE);
         }
         ensureFrameLoopIfNeeded();
         invalidate();
@@ -480,26 +488,24 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
                 lastRecordedSwipeMs = SystemClock.uptimeMillis();
                 swipeEngaged = false;
 
-                traversedKeyCount = 0;
+                gestureCancelledByMultiTouch = false;
+                totalSwipeDistancePx = 0f;
                 gestureHasHorizontalReversal = false;
                 gestureInitialDir = 0;
                 liveSpacebarCursorActive = false;
                 gestureStartX = swipeDownX;
                 gestureStartY = swipeDownY;
+                lastGestureX = swipeDownX;
+                lastGestureY = swipeDownY;
                 prevGestureX = swipeDownX;
                 lastSpacebarCursorX = swipeDownX;
                 gestureOrigin = PixelBoardGesturesRuntime.GestureOrigin.KEY;
-                downSelectionEnd = -1;
-                downTextBeforeCursor = "";
+                downComposingWord = "";
 
                 if (gesturesActive) {
-                    GboardNeoRgbRuntime.TouchZoneInfo zone =
-                            GboardNeoRgbRuntime.resolveTouchZone(hostHint, this, swipeDownX, swipeDownY);
-                    if (zone != null) {
-                        gestureOrigin = zone.origin;
-                        recordTraversedKeyView(zone.hitView);
-                    }
-                    snapshotEditorStateAtDown();
+                    gestureOrigin = classifyTouchOriginFast(
+                            swipeDownX, swipeDownY, getWidth(), getHeight());
+                    downComposingWord = PixelBoardGesturesRuntime.getLatestComposingWord();
                 }
 
                 removeCallbacks(longPressTriggerRunnable);
@@ -511,6 +517,16 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
                     holdAnchorX = swipeDownX;
                     holdAnchorY = swipeDownY;
                     postDelayed(longPressTriggerRunnable, GboardNeoRgbRuntime.LONG_PRESS_DELAY_MS);
+                }
+                return;
+            }
+
+            if (action == MotionEvent.ACTION_POINTER_DOWN) {
+                gestureCancelledByMultiTouch = true;
+                cancelLongPressHold();
+                if (liveSpacebarCursorActive) {
+                    updateSpacebarCursorGlow(false, 0f, 0f, 0);
+                    liveSpacebarCursorActive = false;
                 }
                 return;
             }
@@ -532,8 +548,8 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
                     cancelLongPressHold();
                 }
 
-                if (gesturesActive) {
-                    handleGestureMove(hostHint, currentX, currentY);
+                if (gesturesActive && !gestureCancelledByMultiTouch) {
+                    handleGestureMove(currentX, currentY);
                 }
 
                 int historySize = event.getHistorySize();
@@ -588,13 +604,14 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
                 }
 
                 if (gesturesActive) {
-                    if (action == MotionEvent.ACTION_UP) {
+                    if (action == MotionEvent.ACTION_UP && !gestureCancelledByMultiTouch) {
                         handleGestureUp(endX, endY);
                     } else if (liveSpacebarCursorActive) {
                         updateSpacebarCursorGlow(false, 0f, 0f, 0);
                         liveSpacebarCursorActive = false;
                     }
                 }
+                gestureCancelledByMultiTouch = false;
                 activePointerId = MotionEvent.INVALID_POINTER_ID;
                 swipeEngaged = false;
             }
@@ -602,38 +619,27 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         }
     }
 
-    private void recordTraversedKeyView(View keyView) {
-        if (keyView == null || traversedKeyCount >= traversedKeyViews.length) {
-            return;
+    static PixelBoardGesturesRuntime.GestureOrigin classifyTouchOriginFast(
+            float x, float y, int width, int height) {
+        if (width <= 0 || height <= 0) {
+            return PixelBoardGesturesRuntime.GestureOrigin.KEY;
         }
-        for (int i = 0; i < traversedKeyCount; i++) {
-            if (traversedKeyViews[i] == keyView) {
-                return;
-            }
+        if (y >= height * 0.74f && x >= width * 0.22f && x <= width * 0.78f) {
+            return PixelBoardGesturesRuntime.GestureOrigin.SPACE;
         }
-        traversedKeyViews[traversedKeyCount++] = keyView;
+        if (y >= height * 0.50f && y < height * 0.76f && x >= width * 0.85f) {
+            return PixelBoardGesturesRuntime.GestureOrigin.BACKSPACE;
+        }
+        return PixelBoardGesturesRuntime.GestureOrigin.KEY;
     }
 
-    private void snapshotEditorStateAtDown() {
-        try {
-            InputConnection ic = PixelBoardGesturesRuntime.resolveActiveInputConnection();
-            if (ic == null) {
-                return;
-            }
-            if (gestureOrigin == PixelBoardGesturesRuntime.GestureOrigin.BACKSPACE) {
-                CharSequence before = ic.getTextBeforeCursor(32, 0);
-                downTextBeforeCursor = before == null ? "" : before.toString();
-            } else if (gestureOrigin == PixelBoardGesturesRuntime.GestureOrigin.SPACE) {
-                ExtractedText extracted = ic.getExtractedText(new ExtractedTextRequest(), 0);
-                if (extracted != null) {
-                    downSelectionEnd = extracted.selectionEnd;
-                }
-            }
-        } catch (Throwable ignored) {
-        }
-    }
+    private void handleGestureMove(float currentX, float currentY) {
+        float segDx = currentX - lastGestureX;
+        float segDy = currentY - lastGestureY;
+        totalSwipeDistancePx += (float) Math.hypot(segDx, segDy);
+        lastGestureX = currentX;
+        lastGestureY = currentY;
 
-    private void handleGestureMove(View hostHint, float currentX, float currentY) {
         float stepDx = currentX - prevGestureX;
         float reversalStepPx = 8f * density;
         if (Math.abs(stepDx) >= reversalStepPx) {
@@ -645,35 +651,19 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
             }
             prevGestureX = currentX;
         }
-        if (traversedKeyCount < 7) {
-            GboardNeoRgbRuntime.TouchZoneInfo zone =
-                    GboardNeoRgbRuntime.resolveTouchZone(hostHint, this, currentX, currentY);
-            if (zone != null) {
-                recordTraversedKeyView(zone.hitView);
-            }
-        }
         if (spacebarCursorEnabled && gestureOrigin == PixelBoardGesturesRuntime.GestureOrigin.SPACE) {
             float engagePx = PixelBoardGesturesRuntime.SPACEBAR_CURSOR_ENGAGE_DP * density;
             if (!liveSpacebarCursorActive && Math.abs(currentX - gestureStartX) >= engagePx) {
                 liveSpacebarCursorActive = true;
             }
             if (liveSpacebarCursorActive) {
-                float stepPx = 14f * density;
+                float stepPx = 16f * density;
                 float delta = currentX - lastSpacebarCursorX;
                 if (Math.abs(delta) >= stepPx) {
                     int steps = (int) (delta / stepPx);
                     if (steps != 0) {
                         lastSpacebarCursorX += steps * stepPx;
-                        int observedEnd = readSelectionEnd();
-                        boolean nativeMovedCursor = downSelectionEnd >= 0
-                                && observedEnd >= 0
-                                && observedEnd != downSelectionEnd;
-                        if (nativeMovedCursor) {
-                            // Gboard native spacebar cursor control already moved selection; track it.
-                            downSelectionEnd = observedEnd;
-                        } else if (PixelBoardGesturesRuntime.moveCursorBySteps(steps)) {
-                            downSelectionEnd = readSelectionEnd();
-                        }
+                        PixelBoardGesturesRuntime.dispatchCursorStepKeyEvent(steps);
                     }
                 }
                 updateSpacebarCursorGlow(true, currentX, currentY, delta >= 0f ? 1 : -1);
@@ -687,6 +677,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
             liveSpacebarCursorActive = false;
             return;
         }
+        int estimatedKeys = Math.max(1, Math.round(totalSwipeDistancePx / Math.max(1f, getWidth() / 10f)));
         PixelBoardGesturesRuntime.GestureConfig cfg = new PixelBoardGesturesRuntime.GestureConfig(
                 swipeUpAcceptEnabled,
                 swipeDeleteWordEnabled,
@@ -701,7 +692,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
                         endY,
                         getWidth(),
                         density,
-                        Math.max(1, traversedKeyCount),
+                        estimatedKeys,
                         gestureHasHorizontalReversal,
                         cfg);
         int w = Math.max(1, getWidth());
@@ -722,7 +713,11 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
                 }
                 break;
             case SWIPE_DELETE_WORD: {
-                boolean nativeDeleted = didNativeGestureDeleteFire();
+                String currentComposing = PixelBoardGesturesRuntime.getLatestComposingWord();
+                boolean nativeDeleted = gestureOrigin == PixelBoardGesturesRuntime.GestureOrigin.BACKSPACE
+                        && downComposingWord != null
+                        && !downComposingWord.isEmpty()
+                        && !downComposingWord.equals(currentComposing);
                 if (nativeDeleted || PixelBoardGesturesRuntime.performDeleteWord()) {
                     triggerSwipeDeleteWave(gestureStartX, endX, gestureStartY);
                 }
@@ -735,38 +730,6 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
                 break;
             default:
                 break;
-        }
-    }
-
-    private int readSelectionEnd() {
-        try {
-            InputConnection ic = PixelBoardGesturesRuntime.resolveActiveInputConnection();
-            if (ic == null) {
-                return -1;
-            }
-            ExtractedText extracted = ic.getExtractedText(new ExtractedTextRequest(), 0);
-            return extracted != null ? extracted.selectionEnd : -1;
-        } catch (Throwable ignored) {
-            return -1;
-        }
-    }
-
-    private boolean didNativeGestureDeleteFire() {
-        if (gestureOrigin != PixelBoardGesturesRuntime.GestureOrigin.BACKSPACE
-                || downTextBeforeCursor.isEmpty()) {
-            return false;
-        }
-        try {
-            InputConnection ic = PixelBoardGesturesRuntime.resolveActiveInputConnection();
-            if (ic == null) {
-                return false;
-            }
-            CharSequence now = ic.getTextBeforeCursor(32, 0);
-            String nowStr = now == null ? "" : now.toString();
-            return nowStr.length() < downTextBeforeCursor.length()
-                    && !downTextBeforeCursor.equals(nowStr);
-        } catch (Throwable ignored) {
-            return false;
         }
     }
 
@@ -791,9 +754,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
             swipeBuffer.pushPoint(x, y, eventTimeMs, swipeStrokeCounter);
             lastRecordedSwipeX = x;
             lastRecordedSwipeY = y;
-            if (getVisibility() != View.VISIBLE) {
-                setVisibility(View.VISIBLE);
-            }
+            setVisibilityIfChanged(View.VISIBLE);
             ensureFrameLoopIfNeeded();
             invalidate();
             return;
@@ -810,9 +771,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
             lastRecordedSwipeX = x;
             lastRecordedSwipeY = y;
             lastRecordedSwipeMs = eventTimeMs;
-            if (getVisibility() != View.VISIBLE) {
-                setVisibility(View.VISIBLE);
-            }
+            setVisibilityIfChanged(View.VISIBLE);
             ensureFrameLoopIfNeeded();
             invalidate();
         }
@@ -836,6 +795,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
 
     @Override
     protected void onDetachedFromWindow() {
+        removeCallbacks(refreshWordOverlayRunnable);
         cancelLongPressHold();
         stopFrameLoop();
         super.onDetachedFromWindow();
@@ -869,17 +829,19 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         }
         if (isOversizedForScreen(h)) {
             stopFrameLoop();
-            setVisibility(View.GONE);
+            setVisibilityIfChanged(View.GONE);
             return;
         }
         boundsRect.set(0f, 0f, w, h);
-        slotsBuiltWidth = 0;
-        slotsBuiltHeight = 0;
-        cachedKeySlots = Collections.emptyList();
+        if (w != oldw || h != oldh) {
+            slotsBuiltWidth = 0;
+            slotsBuiltHeight = 0;
+            cachedKeySlots = Collections.emptyList();
+        }
         updateContourPaths(w, h);
         ensureShadersUpToDate(w, h);
-        if (wordsAboveLettersEnabled) {
-            post(this::refreshWordOverlay);
+        if (wordsAboveLettersEnabled || autoEmojiSuggestEnabled) {
+            scheduleWordOverlayRefresh();
         }
     }
 
@@ -996,11 +958,11 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         boolean hasExtra = hasAnyExtraVisualActive(nowMs);
         boolean hasStatic = hasVisibleStaticOverlay();
         if (!enabled && !hasExtra && !hasStatic) {
-            setVisibility(View.INVISIBLE);
+            setVisibilityIfChanged(View.INVISIBLE);
             stopFrameLoop();
             return;
         }
-        setVisibility(View.VISIBLE);
+        setVisibilityIfChanged(View.VISIBLE);
         if (shouldRunContinuousLoop()) {
             ensureFrameLoopIfNeeded();
         } else {
@@ -1067,7 +1029,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
         if (!shouldRunContinuousLoop()) {
             lastFrameNanos = 0L;
             if (!enabled && !hasVisibleStaticOverlay()) {
-                setVisibility(View.INVISIBLE);
+                setVisibilityIfChanged(View.INVISIBLE);
             }
             return;
         }
@@ -1088,7 +1050,7 @@ public final class NeoRgbOverlayView extends View implements Choreographer.Frame
             frameCallbackScheduled = true;
             Choreographer.getInstance().postFrameCallback(this);
         } else if (!enabled && !hasVisibleStaticOverlay()) {
-            setVisibility(View.INVISIBLE);
+            setVisibilityIfChanged(View.INVISIBLE);
         }
     }
 

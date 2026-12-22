@@ -2,9 +2,12 @@ package com.akshaykadam.pixelboard.extension.keyboard;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.Selection;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.BaseInputConnection;
 import android.view.inputmethod.EditorInfo;
@@ -259,13 +262,226 @@ public final class PixelBoardGesturesRuntimeTest {
         }
     }
 
+    @Test
+    public void multiTouchPointerDownCancelsSwipeGestures() {
+        Context context = RuntimeEnvironment.getApplication();
+        SharedPreferences prefs = GboardPatchesSettings.preferences(context);
+        prefs.edit().clear().commit();
+        PixelBoardGesturesRuntime.invalidateCache();
+        PixelBoardGesturesRuntime.ensureDefaults(prefs);
+
+        TestEditableInputConnection ic = new TestEditableInputConnection(context);
+        EditorInfo normalEditor = new EditorInfo();
+        normalEditor.inputType = InputType.TYPE_CLASS_TEXT;
+        PixelBoardGesturesRuntime.bindInputConnectionForTest(ic, normalEditor);
+
+        try {
+            ic.getEditable().append("hello");
+            Selection.setSelection(ic.getEditable(), ic.getEditable().length());
+            NeoRgbOverlayView overlay = new NeoRgbOverlayView(context);
+            overlay.layout(0, 0, 1080, 720);
+
+            long t0 = SystemClock.uptimeMillis();
+            MotionEvent down = MotionEvent.obtain(t0, t0, MotionEvent.ACTION_DOWN, 720f, 380f, 0);
+            overlay.onSwipeTouchEvent(down, 0f, 0f);
+            down.recycle();
+
+            MotionEvent move1 = MotionEvent.obtain(t0, t0 + 16, MotionEvent.ACTION_MOVE, 660f, 380f, 0);
+            overlay.onSwipeTouchEvent(move1, 0f, 0f);
+            move1.recycle();
+
+            MotionEvent.PointerProperties p0 = new MotionEvent.PointerProperties();
+            p0.id = 0;
+            p0.toolType = MotionEvent.TOOL_TYPE_FINGER;
+            MotionEvent.PointerProperties p1 = new MotionEvent.PointerProperties();
+            p1.id = 1;
+            p1.toolType = MotionEvent.TOOL_TYPE_FINGER;
+            MotionEvent.PointerCoords c0 = new MotionEvent.PointerCoords();
+            c0.x = 640f;
+            c0.y = 380f;
+            MotionEvent.PointerCoords c1 = new MotionEvent.PointerCoords();
+            c1.x = 220f;
+            c1.y = 400f;
+            MotionEvent pointerDown = MotionEvent.obtain(
+                    t0,
+                    t0 + 24,
+                    MotionEvent.ACTION_POINTER_DOWN | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                    2,
+                    new MotionEvent.PointerProperties[]{p0, p1},
+                    new MotionEvent.PointerCoords[]{c0, c1},
+                    0, 0, 1f, 1f, 0, 0, 0, 0);
+            overlay.onSwipeTouchEvent(pointerDown, 0f, 0f);
+            pointerDown.recycle();
+
+            MotionEvent moveLeft = MotionEvent.obtain(t0, t0 + 40, MotionEvent.ACTION_MOVE, 520f, 380f, 0);
+            overlay.onSwipeTouchEvent(moveLeft, 0f, 0f);
+            moveLeft.recycle();
+
+            MotionEvent upLeft = MotionEvent.obtain(t0, t0 + 52, MotionEvent.ACTION_UP, 520f, 380f, 0);
+            overlay.onSwipeTouchEvent(upLeft, 0f, 0f);
+            upLeft.recycle();
+
+            // Multi-touch must NOT trigger swipe-delete-word.
+            Assert.assertEquals("hello", ic.getEditable().toString());
+
+            // Multi-touch rightward swipe must NOT trigger select-all.
+            ic.resetCounters();
+            MotionEvent down2 = MotionEvent.obtain(t0 + 100, t0 + 100, MotionEvent.ACTION_DOWN, 200f, 380f, 0);
+            overlay.onSwipeTouchEvent(down2, 0f, 0f);
+            down2.recycle();
+            MotionEvent pointerDown2 = MotionEvent.obtain(
+                    t0 + 100,
+                    t0 + 112,
+                    MotionEvent.ACTION_POINTER_DOWN | (1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT),
+                    2,
+                    new MotionEvent.PointerProperties[]{p0, p1},
+                    new MotionEvent.PointerCoords[]{c0, c1},
+                    0, 0, 1f, 1f, 0, 0, 0, 0);
+            overlay.onSwipeTouchEvent(pointerDown2, 0f, 0f);
+            pointerDown2.recycle();
+            MotionEvent upRight = MotionEvent.obtain(t0 + 100, t0 + 130, MotionEvent.ACTION_UP, 450f, 380f, 0);
+            overlay.onSwipeTouchEvent(upRight, 0f, 0f);
+            upRight.recycle();
+            Assert.assertEquals(0, ic.selectAllCalls);
+
+            // A fresh single-finger leftward flick after multi-touch works normally again.
+            MotionEvent down3 = MotionEvent.obtain(t0 + 200, t0 + 200, MotionEvent.ACTION_DOWN, 720f, 380f, 0);
+            overlay.onSwipeTouchEvent(down3, 0f, 0f);
+            down3.recycle();
+            MotionEvent move3 = MotionEvent.obtain(t0 + 200, t0 + 220, MotionEvent.ACTION_MOVE, 600f, 380f, 0);
+            overlay.onSwipeTouchEvent(move3, 0f, 0f);
+            move3.recycle();
+            MotionEvent up3 = MotionEvent.obtain(t0 + 200, t0 + 240, MotionEvent.ACTION_UP, 580f, 380f, 0);
+            overlay.onSwipeTouchEvent(up3, 0f, 0f);
+            up3.recycle();
+            Assert.assertEquals("", ic.getEditable().toString());
+        } finally {
+            PixelBoardGesturesRuntime.onFinishInput();
+            PixelBoardGesturesRuntime.invalidateCache();
+        }
+    }
+
+    @Test
+    public void refreshWordOverlayDoesNotInvokeBlockingInputConnectionIpc() {
+        Context context = RuntimeEnvironment.getApplication();
+        SharedPreferences prefs = GboardPatchesSettings.preferences(context);
+        prefs.edit().clear().commit();
+        PixelBoardGesturesRuntime.invalidateCache();
+        PixelBoardGesturesRuntime.writeWordsAboveLetters(prefs, true);
+        PixelBoardGesturesRuntime.writeAutoEmojiSuggest(prefs, true);
+
+        TestEditableInputConnection ic = new TestEditableInputConnection(context);
+        EditorInfo normalEditor = new EditorInfo();
+        normalEditor.inputType = InputType.TYPE_CLASS_TEXT;
+        PixelBoardGesturesRuntime.bindInputConnectionForTest(ic, normalEditor);
+
+        try {
+            Assert.assertTrue(PixelBoardGesturesRuntime.setComposingTextWithLiveTracking(ic, "happy", 1));
+            ic.resetCounters();
+
+            NeoRgbOverlayView overlay = new NeoRgbOverlayView(context);
+            overlay.layout(0, 0, 1080, 720);
+            overlay.refreshWordOverlay();
+            overlay.refreshWordOverlay();
+
+            Assert.assertEquals(0, ic.getTextBeforeCursorCalls);
+            Assert.assertEquals(0, ic.getExtractedTextCalls);
+        } finally {
+            PixelBoardGesturesRuntime.onFinishInput();
+            PixelBoardGesturesRuntime.invalidateCache();
+        }
+    }
+
+    @Test
+    public void slotTwoSwipeUpPrioritizesContextualAutoEmojiOverTextCandidates() {
+        Context context = RuntimeEnvironment.getApplication();
+        SharedPreferences prefs = GboardPatchesSettings.preferences(context);
+        prefs.edit().clear().commit();
+        PixelBoardGesturesRuntime.invalidateCache();
+        PixelBoardGesturesRuntime.writeAutoEmojiSuggest(prefs, true);
+
+        TestEditableInputConnection ic = new TestEditableInputConnection(context);
+        EditorInfo normalEditor = new EditorInfo();
+        normalEditor.inputType = InputType.TYPE_CLASS_TEXT;
+        PixelBoardGesturesRuntime.bindInputConnectionForTest(ic, normalEditor);
+
+        try {
+            ic.commitText("happy", 1);
+            PixelBoardGesturesRuntime.updateLatestCandidates(
+                    Arrays.asList("happy", "happily", "happiness"));
+
+            Assert.assertTrue(PixelBoardGesturesRuntime.performAcceptSuggestion(ic, 2));
+            String result = ic.getEditable().toString();
+            Assert.assertTrue("Expected contextual emoji for happy, got: " + result,
+                    result.contains("😊"));
+            Assert.assertFalse("Expected slot 2 to prioritize emoji over text candidate, got: " + result,
+                    result.contains("happiness"));
+        } finally {
+            PixelBoardGesturesRuntime.onFinishInput();
+            PixelBoardGesturesRuntime.invalidateCache();
+        }
+    }
+
+    @Test
+    public void fastTouchOriginZeroIpcCursorStepAndSortedOfflineLookupWork() {
+        Assert.assertEquals(
+                PixelBoardGesturesRuntime.GestureOrigin.SPACE,
+                NeoRgbOverlayView.classifyTouchOriginFast(540f, 620f, 1080, 720));
+        Assert.assertEquals(
+                PixelBoardGesturesRuntime.GestureOrigin.BACKSPACE,
+                NeoRgbOverlayView.classifyTouchOriginFast(980f, 450f, 1080, 720));
+        Assert.assertEquals(
+                PixelBoardGesturesRuntime.GestureOrigin.KEY,
+                NeoRgbOverlayView.classifyTouchOriginFast(300f, 300f, 1080, 720));
+        Assert.assertEquals(
+                PixelBoardGesturesRuntime.GestureOrigin.KEY,
+                NeoRgbOverlayView.classifyTouchOriginFast(540f, 620f, 0, 0));
+
+        Context context = RuntimeEnvironment.getApplication();
+        TestEditableInputConnection ic = new TestEditableInputConnection(context);
+        try {
+            ic.resetCounters();
+            Assert.assertTrue(PixelBoardGesturesRuntime.dispatchCursorStepKeyEvent(ic, -3));
+            Assert.assertEquals(0, ic.getExtractedTextCalls);
+            Assert.assertEquals(6, ic.sentKeyEvents.size());
+            Assert.assertEquals(KeyEvent.KEYCODE_DPAD_LEFT, ic.sentKeyEvents.get(0).getKeyCode());
+
+            ic.resetCounters();
+            Assert.assertTrue(PixelBoardGesturesRuntime.dispatchCursorStepKeyEvent(ic, 2));
+            Assert.assertEquals(0, ic.getExtractedTextCalls);
+            Assert.assertEquals(4, ic.sentKeyEvents.size());
+            Assert.assertEquals(KeyEvent.KEYCODE_DPAD_RIGHT, ic.sentKeyEvents.get(0).getKeyCode());
+
+            // Verify binary-search lookup across previously unsorted boundaries.
+            PixelBoardGesturesRuntime.updateLatestCandidates(Collections.<String>emptyList());
+            Assert.assertTrue(PixelBoardGesturesRuntime.resolveCandidatesForPrefix("biriy").contains("biriyani"));
+            Assert.assertTrue(PixelBoardGesturesRuntime.resolveCandidatesForPrefix("chah").contains("chahiye"));
+            Assert.assertTrue(PixelBoardGesturesRuntime.resolveCandidatesForPrefix("insh").contains("inshallah"));
+            Assert.assertTrue(PixelBoardGesturesRuntime.resolveCandidatesForPrefix("puj").contains("puja"));
+            Assert.assertTrue(PixelBoardGesturesRuntime.resolveCandidatesForPrefix("puj").contains("pujo"));
+        } finally {
+            PixelBoardGesturesRuntime.onFinishInput();
+        }
+    }
+
     private static final class TestEditableInputConnection extends BaseInputConnection {
         private final Editable editable;
+        int getTextBeforeCursorCalls;
+        int getExtractedTextCalls;
+        int selectAllCalls;
+        final List<KeyEvent> sentKeyEvents = new ArrayList<KeyEvent>();
 
         TestEditableInputConnection(Context context) {
             super(new View(context), true);
             this.editable = Editable.Factory.getInstance().newEditable("");
             Selection.setSelection(this.editable, 0);
+        }
+
+        void resetCounters() {
+            getTextBeforeCursorCalls = 0;
+            getExtractedTextCalls = 0;
+            selectAllCalls = 0;
+            sentKeyEvents.clear();
         }
 
         @Override
@@ -274,8 +490,15 @@ public final class PixelBoardGesturesRuntimeTest {
         }
 
         @Override
+        public CharSequence getTextBeforeCursor(int n, int flags) {
+            getTextBeforeCursorCalls++;
+            return super.getTextBeforeCursor(n, flags);
+        }
+
+        @Override
         public boolean performContextMenuAction(int id) {
             if (id == android.R.id.selectAll) {
+                selectAllCalls++;
                 Selection.setSelection(editable, 0, editable.length());
                 return true;
             }
@@ -284,11 +507,18 @@ public final class PixelBoardGesturesRuntimeTest {
 
         @Override
         public ExtractedText getExtractedText(ExtractedTextRequest request, int flags) {
+            getExtractedTextCalls++;
             ExtractedText out = new ExtractedText();
             out.text = editable.toString();
             out.selectionStart = Selection.getSelectionStart(editable);
             out.selectionEnd = Selection.getSelectionEnd(editable);
             return out;
+        }
+
+        @Override
+        public boolean sendKeyEvent(KeyEvent event) {
+            sentKeyEvents.add(event);
+            return true;
         }
     }
 }

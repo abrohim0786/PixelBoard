@@ -109,30 +109,76 @@ public final class PixelBoardGesturesRuntime {
     private static volatile List<String> latestCandidates = Collections.emptyList();
     private static volatile String latestComposingWord = "";
 
+    // Strictly sorted alphabetically for O(log N) binary-search prefix completions.
     private static final String[] OFFLINE_COMMON_WORDS = new String[] {
-            "about", "above", "accha", "after", "again", "always", "amazing", "android",
-            "answer", "anything", "awesome", "badhiya", "badiya", "because", "believe",
-            "better", "bhai", "bhaiya", "bhalo", "bhalobashi", "birthday", "biryani",
-            "bolna", "bondhu", "brother", "called", "chai", "chahiye", "chalo", "change",
-            "coffee", "coming", "congrats", "congratulations", "could", "cricket",
-            "diwali", "doing", "dost", "duniya", "everything", "excited", "family",
-            "feeling", "first", "flower", "friend", "funny", "gaming", "ghar", "going",
-            "good", "great", "gussa", "happy", "happen", "hasi", "heart", "hello",
-            "help", "helping", "hindi", "hinglish", "holi", "home", "hungry", "idea",
-            "india", "ishq", "just", "kaise", "karna", "keyboard", "khabar", "khana",
-            "khush", "khushi", "know", "laugh", "like", "little", "looking", "love",
-            "lovely", "making", "mast", "maybe", "mazak", "message", "might", "money",
-            "morning", "movie", "mubarak", "music", "nahi", "namaste", "never", "night",
-            "nothing", "okay", "paani", "paisa", "party", "people", "perfect", "phone",
-            "photo", "pixel", "pixelboard", "pizza", "please", "point", "pretty",
-            "project", "pyaar", "pyar", "raat", "rain", "ready", "really", "reply",
-            "right", "rocket", "samosa", "school", "should", "shukriya", "sleep",
-            "smile", "something", "sorry", "start", "still", "subah", "super", "sweet",
-            "thank", "thanks", "theek", "their", "there", "these", "thik", "thing",
-            "think", "three", "through", "time", "tired", "today", "together",
-            "tomorrow", "tonight", "travel", "tumhe", "understand", "update", "using",
-            "video", "water", "welcome", "where", "which", "while", "without", "word",
-            "words", "work", "working", "world", "would", "write", "yaar", "zabardast"
+            "about", "above", "accha", "acha", "actually", "address", "after", "again",
+            "almost", "alone", "along", "already", "always", "amazing", "android", "angry",
+            "answer", "anything", "anyway", "apply", "around", "ask", "awesome", "baarish",
+            "baby", "back", "badhai", "badhiya", "badiya", "baki", "bangla", "bari",
+            "barish", "beautiful", "because", "become", "before", "behind", "believe",
+            "best", "better", "between", "bhai", "bhaiya", "bhalo", "bhalobashi", "bharat",
+            "bhau", "biriyani", "birthday", "biryani", "bolna", "bondhu", "bring", "brishti",
+            "brother", "buddy", "burger", "business", "busy", "call", "called", "calling",
+            "camera", "care", "chaand", "chahiye", "chai", "chalo", "chance", "change",
+            "chat", "check", "chicken", "chocolate", "city", "class", "clear", "close",
+            "coffee", "college", "color", "come", "coming", "complete", "congrats",
+            "congratulations", "cool", "could", "couple", "crazy", "cricket", "cute",
+            "dada", "daily", "dance", "darun", "deepavali", "delay", "delete", "design",
+            "different", "dinner", "diwali", "diya", "doing", "done", "donut", "dost",
+            "dream", "drink", "drive", "dukh", "duniya", "early", "easy", "either",
+            "emoji", "enjoy", "enough", "evening", "every", "everyone", "everything",
+            "exact", "excited", "family", "fatafati", "favorite", "feel", "feeling",
+            "festival", "final", "find", "fine", "finish", "fire", "first", "flight",
+            "flower", "follow", "food", "football", "forever", "forget", "forward",
+            "free", "friday", "friend", "friends", "from", "funny", "future", "game",
+            "gaming", "ganpati", "ghar", "ghum", "gift", "girl", "give", "given",
+            "going", "good", "google", "great", "group", "guitar", "gussa", "guys",
+            "haha", "hahaha", "half", "hand", "happen", "happens", "happy", "hard",
+            "hashi", "hasi", "have", "head", "health", "hear", "heart", "hello",
+            "help", "helping", "here", "hindi", "hinglish", "holi", "home", "hope",
+            "hour", "house", "hungry", "hurry", "idea", "image", "important", "india",
+            "inshallah", "inside", "install", "interest", "internet", "into", "ishq",
+            "issue", "jaao", "jaldi", "jhakaas", "join", "just", "kaise", "kanna",
+            "karna", "karo", "keep", "keyboard", "khabar", "khana", "khush", "khushi",
+            "kind", "know", "kosto", "lakh", "language", "large", "last", "late",
+            "later", "laugh", "learn", "leave", "left", "letter", "life", "light",
+            "like", "line", "listen", "little", "live", "local", "location", "long",
+            "look", "looking", "love", "lovely", "lunch", "macha", "machan", "majama",
+            "make", "making", "many", "mashallah", "mast", "match", "matter", "maybe",
+            "mazak", "mean", "meet", "meeting", "member", "message", "might", "mind",
+            "minute", "mishti", "miss", "mithai", "mobile", "mohabbat", "moment", "monday",
+            "money", "month", "more", "morning", "most", "mother", "move", "movie",
+            "mubarak", "music", "must", "nahi", "namaskar", "namaste", "name", "near",
+            "need", "neend", "never", "next", "nice", "night", "nomoshkar", "nothing",
+            "notice", "number", "office", "okay", "once", "online", "only", "open",
+            "order", "other", "outside", "over", "paaji", "paani", "paisa", "paise",
+            "paratha", "part", "party", "password", "people", "perfect", "person", "phone",
+            "photo", "picture", "pixel", "pixelboard", "pizza", "place", "plan", "play",
+            "please", "point", "possible", "post", "power", "pranam", "pretty", "price",
+            "problem", "profile", "project", "promise", "puja", "pujo", "pyaar", "pyar",
+            "quick", "quite", "raat", "rain", "rakhi", "ramzan", "reach", "read",
+            "ready", "real", "really", "reason", "receive", "reply", "report", "reset",
+            "result", "return", "right", "rocket", "room", "rose", "roti", "rupee",
+            "safe", "salam", "same", "samosa", "save", "school", "screen", "search",
+            "second", "select", "send", "sense", "service", "settings", "share", "ship",
+            "short", "should", "show", "shubho", "shukriya", "shuvo", "side", "simple",
+            "since", "sleep", "sleepy", "small", "smart", "smile", "snow", "sokal",
+            "some", "someone", "something", "sometimes", "song", "soon", "sorry", "sound",
+            "space", "special", "start", "state", "status", "stay", "step", "still",
+            "stop", "story", "strong", "study", "style", "subah", "such", "sukham",
+            "sunday", "super", "support", "sure", "sweet", "swipe", "system", "tacos",
+            "take", "taking", "talk", "talking", "team", "tell", "text", "thank",
+            "thanks", "that", "theek", "their", "them", "then", "there", "these",
+            "they", "thik", "thing", "things", "think", "this", "though", "thought",
+            "three", "through", "throw", "tiffin", "time", "tired", "today", "together",
+            "tomorrow", "tonight", "touch", "travel", "trip", "true", "trust", "tumhe",
+            "turn", "type", "typing", "udaas", "under", "understand", "unit", "until",
+            "update", "upload", "using", "valo", "vanakkam", "very", "video", "view",
+            "voice", "wait", "waiting", "walk", "want", "watch", "water", "week",
+            "weekend", "welcome", "well", "went", "were", "what", "when", "where",
+            "which", "while", "will", "wish", "with", "without", "word", "words",
+            "work", "working", "world", "worry", "worth", "would", "write", "wrong",
+            "yaar", "yeah", "year", "yesterday", "your", "zabardast", "zero"
     };
 
     private PixelBoardGesturesRuntime() {
@@ -238,6 +284,10 @@ public final class PixelBoardGesturesRuntime {
         return isAnyGestureAnimationActive(context)
                 || isWordsAboveLettersEnabled(context)
                 || isAutoEmojiSuggestEnabled(context);
+    }
+
+    public static boolean shouldRefreshWordOverlays(Context context) {
+        return isWordsAboveLettersEnabled(context) || isAutoEmojiSuggestEnabled(context);
     }
 
     public static int countEnabledGestures(SharedPreferences prefs) {
@@ -494,8 +544,12 @@ public final class PixelBoardGesturesRuntime {
         }
         try {
             boolean result = ic.commitText(transformed, newCursorPosition);
+            String previousComposing = latestComposingWord;
             latestComposingWord = "";
-            GboardNeoRgbRuntime.refreshWordOverlaysOnActiveViews();
+            if (!previousComposing.isEmpty()
+                    && shouldRefreshWordOverlays(GboardPatchesSettings.resolveApplicationContext())) {
+                GboardNeoRgbRuntime.refreshWordOverlaysOnActiveViews();
+            }
             return result;
         } catch (Throwable ignored) {
             return false;
@@ -505,8 +559,7 @@ public final class PixelBoardGesturesRuntime {
     /**
      * Drop-in replacement wrapper for {@link InputConnection#setComposingText(CharSequence, int)}
      * invoked from Gboard bytecode. Captures the active {@link InputConnection} and tracks the
-     * live composing word mid-keystroke so Words above the letters and Auto-Emoji pills update
-     * immediately without interfering with Gboard's prediction or autocorrect pipeline.
+     * live composing word mid-keystroke in memory with zero Binder IPC or view-tree walks.
      */
     public static boolean setComposingTextWithLiveTracking(
             InputConnection ic,
@@ -516,10 +569,14 @@ public final class PixelBoardGesturesRuntime {
             return false;
         }
         activeInputConnectionRef = new WeakReference<InputConnection>(ic);
-        latestComposingWord = extractTrailingWord(text);
+        String nextWord = extractTrailingWord(text);
+        boolean changed = !nextWord.equals(latestComposingWord);
+        latestComposingWord = nextWord;
         try {
             boolean result = ic.setComposingText(text, newCursorPosition);
-            GboardNeoRgbRuntime.refreshWordOverlaysOnActiveViews();
+            if (changed && shouldRefreshWordOverlays(GboardPatchesSettings.resolveApplicationContext())) {
+                GboardNeoRgbRuntime.refreshWordOverlaysOnActiveViews();
+            }
             return result;
         } catch (Throwable ignored) {
             return false;
@@ -543,7 +600,9 @@ public final class PixelBoardGesturesRuntime {
             }
             latestCandidates = Collections.unmodifiableList(copy);
         }
-        GboardNeoRgbRuntime.refreshWordOverlaysOnActiveViews();
+        if (shouldRefreshWordOverlays(GboardPatchesSettings.resolveApplicationContext())) {
+            GboardNeoRgbRuntime.refreshWordOverlaysOnActiveViews();
+        }
     }
 
     public static List<String> getLatestCandidates() {
@@ -551,67 +610,86 @@ public final class PixelBoardGesturesRuntime {
     }
 
     /**
-     * Resolves active candidate words for {@code prefix}, preferring live hooked candidates
-     * from Gboard, then scanning visible top candidate strip views, and finally falling back
-     * to a lightweight offline English + Hinglish prefix-completion list so Words above the
-     * letters and Swipe up to accept always work reliably.
+     * Zero-IPC, zero-view-walk candidate resolver for keystrokes and overlay rendering.
+     * Prefers live hooked {@link #latestCandidates}, then performs an O(log N) binary-search
+     * lookup against the offline English + Hinglish + Benglish vocabulary list.
      */
     public static List<String> resolveCandidatesForPrefix(String prefix) {
         List<String> live = latestCandidates;
         if (live != null && !live.isEmpty()) {
             return live;
         }
-        String trimmedPrefix = prefix == null ? "" : prefix.trim();
+        if (prefix == null || prefix.isEmpty()) {
+            return Collections.emptyList();
+        }
+        String trimmedPrefix = prefix.trim();
+        if (trimmedPrefix.isEmpty()) {
+            return Collections.emptyList();
+        }
         String foldedPrefix = trimmedPrefix.toLowerCase(Locale.US);
-
-        List<String> resolved = new ArrayList<String>(8);
-        try {
-            List<String> stripWords = GboardNeoRgbRuntime.scanTopStripCandidates();
-            if (stripWords != null && !stripWords.isEmpty()) {
-                for (int i = 0; i < stripWords.size(); i++) {
-                    String word = stripWords.get(i);
-                    if (word == null || word.isEmpty()) {
-                        continue;
-                    }
-                    if (!containsIgnoreCase(resolved, word)) {
-                        resolved.add(word);
-                    }
-                    if (resolved.size() >= 8) {
-                        break;
-                    }
-                }
-            }
-        } catch (Throwable ignored) {
+        int startIdx = findFirstPrefixIndex(foldedPrefix);
+        if (startIdx < 0) {
+            return Collections.emptyList();
         }
 
-        if (!foldedPrefix.isEmpty() && resolved.size() < 8) {
-            for (int i = 0; i < OFFLINE_COMMON_WORDS.length; i++) {
-                String word = OFFLINE_COMMON_WORDS[i];
-                if (word.startsWith(foldedPrefix)
-                        && word.length() > foldedPrefix.length()
-                        && !containsIgnoreCase(resolved, word)) {
-                    resolved.add(matchLeadingCase(trimmedPrefix, word));
-                    if (resolved.size() >= 8) {
-                        break;
-                    }
+        List<String> resolved = null;
+        int prefixLen = foldedPrefix.length();
+        for (int i = startIdx; i < OFFLINE_COMMON_WORDS.length; i++) {
+            String word = OFFLINE_COMMON_WORDS[i];
+            if (!word.startsWith(foldedPrefix)) {
+                break;
+            }
+            if (word.length() > prefixLen) {
+                if (resolved == null) {
+                    resolved = new ArrayList<String>(8);
+                }
+                resolved.add(matchLeadingCase(trimmedPrefix, word));
+                if (resolved.size() >= 8) {
+                    break;
                 }
             }
         }
-
-        if (resolved.isEmpty()) {
+        if (resolved == null || resolved.isEmpty()) {
             return Collections.emptyList();
         }
         return Collections.unmodifiableList(resolved);
     }
 
-    private static boolean containsIgnoreCase(List<String> list, String value) {
-        String folded = value.toLowerCase(Locale.US);
-        for (int i = 0; i < list.size(); i++) {
-            if (list.get(i).toLowerCase(Locale.US).equals(folded)) {
-                return true;
+    /**
+     * On-demand candidate resolver invoked strictly on {@code ACTION_UP} when accepting a
+     * suggestion. Checks live candidates, scans visible top strip views once if needed,
+     * and falls back to {@link #resolveCandidatesForPrefix(String)}.
+     */
+    static List<String> resolveCandidatesForAccept(String prefix) {
+        List<String> live = latestCandidates;
+        if (live != null && !live.isEmpty()) {
+            return live;
+        }
+        try {
+            List<String> stripWords = GboardNeoRgbRuntime.scanTopStripCandidates();
+            if (stripWords != null && !stripWords.isEmpty()) {
+                return stripWords;
+            }
+        } catch (Throwable ignored) {
+        }
+        return resolveCandidatesForPrefix(prefix);
+    }
+
+    private static int findFirstPrefixIndex(String foldedPrefix) {
+        int lo = 0;
+        int hi = OFFLINE_COMMON_WORDS.length - 1;
+        int found = -1;
+        while (lo <= hi) {
+            int mid = (lo + hi) >>> 1;
+            String word = OFFLINE_COMMON_WORDS[mid];
+            if (word.compareTo(foldedPrefix) >= 0) {
+                found = mid;
+                hi = mid - 1;
+            } else {
+                lo = mid + 1;
             }
         }
-        return false;
+        return found;
     }
 
     private static String matchLeadingCase(String prefix, String candidate) {
@@ -835,18 +913,18 @@ public final class PixelBoardGesturesRuntime {
         }
         Context ctx = GboardPatchesSettings.resolveApplicationContext();
         String currentPrefix = extractCurrentTypedPrefix(ic);
-        List<String> candidates = latestCandidates;
         String chosen = null;
-        if (candidates != null && !candidates.isEmpty()) {
-            int clamped = Math.max(0, Math.min(candidates.size() - 1, slotIndex));
-            chosen = candidates.get(clamped);
-        }
-        if ((chosen == null || chosen.isEmpty()) && slotIndex >= 2) {
+        List<String> candidates = latestCandidates;
+
+        // Right third (Slot 2): prioritize contextual Auto-Emoji suggestion when enabled.
+        if (slotIndex >= 2 && isAutoEmojiSuggestEnabled(ctx) && !currentPrefix.isEmpty()) {
             chosen = GboardCandidateEmojiRuntime.suggestContextualEmoji(ctx, currentPrefix, "en_in");
         }
         if (chosen == null || chosen.isEmpty()) {
-            candidates = resolveCandidatesForPrefix(currentPrefix);
-            if (!candidates.isEmpty()) {
+            if (candidates == null || candidates.isEmpty()) {
+                candidates = resolveCandidatesForAccept(currentPrefix);
+            }
+            if (candidates != null && !candidates.isEmpty()) {
                 int clamped = Math.max(0, Math.min(candidates.size() - 1, slotIndex));
                 chosen = candidates.get(clamped);
             }
@@ -941,6 +1019,33 @@ public final class PixelBoardGesturesRuntime {
         try {
             int keyCode = steps < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
             int count = Math.min(20, Math.abs(steps));
+            long now = SystemClock.uptimeMillis();
+            boolean ok = true;
+            for (int i = 0; i < count; i++) {
+                ok &= ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0));
+                ok &= ic.sendKeyEvent(new KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0));
+            }
+            return ok;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    public static boolean dispatchCursorStepKeyEvent(int steps) {
+        return dispatchCursorStepKeyEvent(resolveActiveInputConnection(), steps);
+    }
+
+    /**
+     * Zero-IPC cursor stepping used inside {@code ACTION_MOVE} for smooth Spacebar Cursor Control.
+     * Sends lightweight DPAD key events directly without calling {@code getExtractedText()}.
+     */
+    public static boolean dispatchCursorStepKeyEvent(InputConnection ic, int steps) {
+        if (ic == null || steps == 0) {
+            return false;
+        }
+        try {
+            int keyCode = steps < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT;
+            int count = Math.min(8, Math.abs(steps));
             long now = SystemClock.uptimeMillis();
             boolean ok = true;
             for (int i = 0; i < count; i++) {

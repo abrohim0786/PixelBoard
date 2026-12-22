@@ -80,6 +80,11 @@ public final class GboardNeoRgbRuntime {
     private static final int[] tmpHostLoc = new int[2];
     private static final int[] tmpKeyLoc = new int[2];
     private static final int[] tmpTouchLoc = new int[2];
+    private static WeakReference<View> cachedTouchSourceRef = new WeakReference<View>(null);
+    private static WeakReference<NeoRgbOverlayView> cachedTouchOverlayRef =
+            new WeakReference<NeoRgbOverlayView>(null);
+    private static float cachedTouchOffsetX;
+    private static float cachedTouchOffsetY;
 
     private GboardNeoRgbRuntime() {
     }
@@ -133,11 +138,30 @@ public final class GboardNeoRgbRuntime {
             }
             float offsetX = 0f;
             float offsetY = 0f;
-            if (overlay.isAttachedToWindow() && keyboardView.isAttachedToWindow()) {
-                overlay.getLocationOnScreen(tmpHostLoc);
-                keyboardView.getLocationOnScreen(tmpTouchLoc);
-                offsetX = tmpTouchLoc[0] - tmpHostLoc[0];
-                offsetY = tmpTouchLoc[1] - tmpHostLoc[1];
+            if (overlay.getParent() == keyboardView) {
+                cachedTouchSourceRef = new WeakReference<View>(keyboardView);
+                cachedTouchOverlayRef = new WeakReference<NeoRgbOverlayView>(overlay);
+                cachedTouchOffsetX = 0f;
+                cachedTouchOffsetY = 0f;
+            } else {
+                int action = event.getActionMasked();
+                boolean cacheMatches = cachedTouchSourceRef.get() == keyboardView
+                        && cachedTouchOverlayRef.get() == overlay;
+                if (action == MotionEvent.ACTION_DOWN || !cacheMatches) {
+                    if (overlay.isAttachedToWindow() && keyboardView.isAttachedToWindow()) {
+                        overlay.getLocationOnScreen(tmpHostLoc);
+                        keyboardView.getLocationOnScreen(tmpTouchLoc);
+                        offsetX = tmpTouchLoc[0] - tmpHostLoc[0];
+                        offsetY = tmpTouchLoc[1] - tmpHostLoc[1];
+                    }
+                    cachedTouchSourceRef = new WeakReference<View>(keyboardView);
+                    cachedTouchOverlayRef = new WeakReference<NeoRgbOverlayView>(overlay);
+                    cachedTouchOffsetX = offsetX;
+                    cachedTouchOffsetY = offsetY;
+                } else {
+                    offsetX = cachedTouchOffsetX;
+                    offsetY = cachedTouchOffsetY;
+                }
             }
             overlay.onSwipeTouchEvent(keyboardView, event, offsetX, offsetY);
         } catch (Throwable throwable) {
@@ -273,7 +297,9 @@ public final class GboardNeoRgbRuntime {
                 }
             }
             for (NeoRgbOverlayView view : active) {
-                view.post(view::refreshWordOverlay);
+                if (PixelBoardGesturesRuntime.shouldRefreshWordOverlays(view.getContext())) {
+                    view.scheduleWordOverlayRefresh();
+                }
             }
         } catch (Throwable ignored) {
         }
@@ -439,7 +465,9 @@ public final class GboardNeoRgbRuntime {
                 overlay.reloadConfigurationFromPreferences();
             }
             overlaysByHost.put(host, new WeakReference<NeoRgbOverlayView>(overlay));
-            overlay.post(overlay::refreshWordOverlay);
+            if (PixelBoardGesturesRuntime.shouldRefreshWordOverlays(host.getContext())) {
+                overlay.scheduleWordOverlayRefresh();
+            }
         } catch (Throwable throwable) {
             Log.w(TAG, "[neo-rgb] attachOrUpdateOverlaySafely failed", throwable);
         }
